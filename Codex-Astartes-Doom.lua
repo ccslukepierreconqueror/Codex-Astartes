@@ -87,7 +87,7 @@ if _G.AutoEnableComputer == nil then _G.AutoEnableComputer = true end
 if _G.AutoEnableFairyFlight == nil then _G.AutoEnableFairyFlight = true end
 if _G.AutoEnableStarGazing == nil then _G.AutoEnableStarGazing = true end
 if _G.AutoEnableBreakfast == nil then _G.AutoEnableBreakfast = true end
-if _G.AutoStockCrystalIce == nil then _G.AutoStockCrystalIce = true end
+if _G.AutoStockCrystalIce == nil then _G.AutoStockCrystalIce = false end
 if _G.AutoEnableAutoOutfit == nil then _G.AutoEnableAutoOutfit = true end
 if _G.AutoEnableStudyHall == nil then _G.AutoEnableStudyHall = true end
 if _G.AutoEnableSwimSpinner == nil then _G.AutoEnableSwimSpinner = true end
