@@ -1,6 +1,6 @@
 -- ========================================================================
--- 🎓 CAMPUS 4 CLASS AUTOMATION FRAMEWORK (V77 + FRIEND TRADE STATUS LOGIC)
--- Includes: 🌙 Nightly Locker + Tidy | 👗 Auto Outfit | 🍳 Breakfast | 🏀 Basketball | 🔭 Star Gazing | 🧚 Fairy Flight | 💻 Computer | 🏊 Swim Spinner | 🧪 Potionology | 🏹 Archery | 🛒 Shopping | 📚 Homework | 📖 Study Hall | 📝 English | 🤖 API Captcha
+-- 🎓 CAMPUS 4 CLASS AUTOMATION FRAMEWORK (V78 + BATON SWIM + FRIEND TRADE STATUS LOGIC)
+-- Includes: 🌙 Nightly Locker + Tidy | 👗 Auto Outfit | 🍳 Breakfast | 🏀 Basketball | 🔭 Star Gazing | 🧚 Fairy Flight | 💻 Computer | 🏊 Swim Spinner | 🏊 Baton Swim | 🧪 Potionology | 🏹 Archery | 🛒 Shopping | 📚 Homework | 📖 Study Hall | 📝 English | 🤖 API Captcha
 
 -- ========================================================================
 if not game:IsLoaded() then game.Loaded:Wait() end
@@ -91,6 +91,7 @@ if _G.AutoStockCrystalIce == nil then _G.AutoStockCrystalIce = false end
 if _G.AutoEnableAutoOutfit == nil then _G.AutoEnableAutoOutfit = true end
 if _G.AutoEnableStudyHall == nil then _G.AutoEnableStudyHall = true end
 if _G.AutoEnableSwimSpinner == nil then _G.AutoEnableSwimSpinner = true end
+if _G.AutoEnableBatonSwim == nil then _G.AutoEnableBatonSwim = true end
 if _G.AutoEnableEnglish == nil then _G.AutoEnableEnglish = true end
 if _G.AutoEnableSwimwearFashionShow == nil then _G.AutoEnableSwimwearFashionShow = true end
 if _G.AutoEnableAccountMonitor == nil then _G.AutoEnableAccountMonitor = true end
@@ -157,7 +158,16 @@ local Config = { Debug = false, -- true = show detailed class diagnostics
         KeyHold = 0.05, InputDelay = 0.24, PollRate = 0.025, EquipTimeout = 2.50, OpenTimeout = 2.50, ProgressTimeout = 1.25, MaxInputsPerAssignment = 24 }, SwimSpinner = { Enabled = _G.AutoEnableSwimSpinner,
         -- Distance is measured to the ACTUAL surface of each Boop part,
         -- not to the center of the rotating bar.
-        TriggerDistance = 6.0, ClearDistance = 8.0, MaxVerticalGap = 6.5, JumpCooldown = 0.65, MinTouchOff = 0.55, MaxTouchOff = 1.60, PollRate = 0.02 }, StudyHall = { Enabled = _G.AutoEnableStudyHall,
+        TriggerDistance = 6.0, ClearDistance = 8.0, MaxVerticalGap = 6.5, JumpCooldown = 0.65, MinTouchOff = 0.55, MaxTouchOff = 1.60, PollRate = 0.02 }, BatonSwim = {
+        Enabled = _G.AutoEnableBatonSwim,
+        TpOffset = Vector3.new(0, 2, 0),      -- Lift slightly above Main so the avatar does not get stuck
+        SettleWait = 0.12,                    -- Delay after TP before firing the prompt
+        PostFireWait = 0.25,                  -- Delay after firing before scanning again
+        PollInterval = 0.20,                  -- Poll interval while waiting for the next enabled prompt
+        PromptDisableTimeout = 0.50,          -- Wait for prompt to disable to prevent double-firing
+        MinigameSearchCooldown = 1.50,        -- Throttle recursive Workspace fallback scans
+        PromptGraceSeconds = 2.00             -- Keep session warm briefly between Grab and Return prompts
+    }, StudyHall = { Enabled = _G.AutoEnableStudyHall,
         -- Study Hall sometimes does not activate its UI until the character
         -- actually moves after the Auto Schedule teleport. Two separate W taps
         -- are more reliable than one long held key during the spawn transition.
@@ -248,6 +258,9 @@ if _G.Campus4LockerClickRuntime and _G.Campus4LockerClickRuntime.Stop then
 end
 if _G.Campus4TidyRuntime and _G.Campus4TidyRuntime.Stop then
     pcall(_G.Campus4TidyRuntime.Stop, "Campus scheduler is taking ownership.")
+end
+if type(getgenv) == "function" and getgenv().BatonSwimStandalone then
+    getgenv().BatonSwimStandalone = false
 end
 if _G.Campus4Runtime then
     cleanupOldRuntimeRegistry(
@@ -3350,6 +3363,258 @@ function Computer:Stop()
 end
 ClassController:Register( Computer )
 end -- scope: Computer
+
+-- ========================================================================
+-- 🏊 BATON SWIM MODULE (INTEGRATED FROM STANDALONE PROMPT LOGIC)
+-- ========================================================================
+do
+local BatonSwim = {
+    ClassName = "Baton Swim",
+    UseSharedTimer = false,
+    IsOverride = true,
+    State = {
+        CachedMinigame = nil,
+        NextRecursiveSearchAt = 0,
+        PromptGraceUntil = 0
+    }
+}
+
+local function isConflictingSwimClass(normalizedName)
+    return string.find(normalizedName, "spinner", 1, true) ~= nil
+        or string.find(normalizedName, "swimwear", 1, true) ~= nil
+        or string.find(normalizedName, "fashion", 1, true) ~= nil
+end
+
+local function batonClassMatches()
+    local name = normalizeClassName(getCurrentClassName())
+    if isConflictingSwimClass(name) then
+        return false
+    end
+    return string.find(name, "baton", 1, true) ~= nil
+        or string.find(name, "relay", 1, true) ~= nil
+end
+
+local function isAnotherRegisteredClassActive()
+    local name = normalizeClassName(getCurrentClassName())
+    if name == "" or isConflictingSwimClass(name) then
+        return isConflictingSwimClass(name)
+    end
+    local mod = ClassController.Modules[name]
+    if mod and mod ~= BatonSwim and mod ~= ClassController.NightLocker then
+        return true
+    end
+    return false
+end
+
+local function getBatonMinigame(allowRecursive)
+    local cached = BatonSwim.State.CachedMinigame
+    if cached and cached.Parent ~= nil then
+        return cached
+    end
+
+    BatonSwim.State.CachedMinigame = nil
+
+    -- Fast O(1) direct child lookup first.
+    local direct = Workspace:FindFirstChild("BatonSwimMinigame")
+    if direct then
+        BatonSwim.State.CachedMinigame = direct
+        return direct
+    end
+
+    if not allowRecursive then
+        return nil
+    end
+
+    -- Throttle recursive fallback to keep mass-instance CPU usage low.
+    local now = os.clock()
+    if now < BatonSwim.State.NextRecursiveSearchAt then
+        return nil
+    end
+
+    BatonSwim.State.NextRecursiveSearchAt = now + Config.BatonSwim.MinigameSearchCooldown
+    local nested = Workspace:FindFirstChild("BatonSwimMinigame", true)
+    if nested then
+        BatonSwim.State.CachedMinigame = nested
+    end
+    return nested
+end
+
+local function isMyBatonObjectText(objText, expectedSuffix)
+    if type(objText) ~= "string" or objText == "" then
+        return false
+    end
+
+    local lowerObj = string.lower(objText)
+    local uname = string.lower(LocalPlayer.Name)
+    local dname = string.lower(LocalPlayer.DisplayName)
+    local suffix = string.lower(expectedSuffix)
+
+    return lowerObj == (uname .. "'s " .. suffix)
+        or lowerObj == (dname .. "'s " .. suffix)
+end
+
+local function findMyBatonPrompt(folder, expectedSuffix, expectedAction)
+    if not folder then return nil, nil end
+
+    for _, child in ipairs(folder:GetChildren()) do
+        local main = child:FindFirstChild("Main")
+        if main and main:IsA("BasePart") then
+            local att = main:FindFirstChild("Attachment")
+            local prompt = (att and att:FindFirstChildOfClass("ProximityPrompt"))
+                or main:FindFirstChildWhichIsA("ProximityPrompt", true)
+
+            if prompt and prompt.Enabled then
+                local actionOk = (not expectedAction)
+                    or (string.lower(prompt.ActionText or "") == string.lower(expectedAction))
+
+                if actionOk and isMyBatonObjectText(prompt.ObjectText, expectedSuffix) then
+                    return main, prompt
+                end
+            end
+        end
+    end
+
+    return nil, nil
+end
+
+local function findNextBatonAction(allowRecursive)
+    local mg = getBatonMinigame(allowRecursive)
+    if not mg then return nil, nil, nil end
+
+    -- 1. Priority: if Return Baton! on BatonPlatforms is enabled, return immediately.
+    local platforms = mg:FindFirstChild("BatonPlatforms")
+    local platMain, platPrompt = findMyBatonPrompt(platforms, "platform", "Return Baton!")
+    if platMain and platPrompt then
+        return platMain, platPrompt, "RETURN"
+    end
+
+    -- 2. Otherwise find and grab this account's own baton in Batons.
+    local batons = mg:FindFirstChild("Batons")
+    local batonMain, batonPrompt = findMyBatonPrompt(batons, "baton", "Grab!")
+    if batonMain and batonPrompt then
+        return batonMain, batonPrompt, "GRAB"
+    end
+
+    return nil, nil, nil
+end
+
+local function tpAndFireBatonPrompt(sessionId, part, prompt, label)
+    local _, _, hrp = getCharacter()
+    if not hrp or not part or not part.Parent or not prompt or not prompt.Parent then
+        return false
+    end
+
+    -- TP close to Main and zero velocity so water physics do not push the avatar.
+    pcall(function()
+        hrp.AssemblyLinearVelocity = Vector3.zero
+        hrp.AssemblyAngularVelocity = Vector3.zero
+        hrp.CFrame = CFrame.new(part.Position + Config.BatonSwim.TpOffset)
+    end)
+
+    if not ClassController:Wait(sessionId, BatonSwim, Config.BatonSwim.SettleWait) then
+        return false
+    end
+
+    if not prompt.Parent or not prompt.Enabled then
+        return false
+    end
+
+    _, _, hrp = getCharacter()
+    if not hrp then return false end
+
+    -- Re-snap right before firing in case swimming shifted the avatar.
+    pcall(function()
+        hrp.AssemblyLinearVelocity = Vector3.zero
+        hrp.AssemblyAngularVelocity = Vector3.zero
+        hrp.CFrame = CFrame.new(part.Position + Config.BatonSwim.TpOffset)
+    end)
+
+    Logger.Debug(string.format(
+        "🏊 [BatonSwim] %s -> %s (%s)",
+        tostring(label),
+        tostring(prompt.ObjectText),
+        part.Parent and part.Parent.Name or "?"
+    ))
+
+    if type(fireproximityprompt) == "function" then
+        pcall(fireproximityprompt, prompt)
+    else
+        pcall(function()
+            prompt:InputHoldBegin()
+            task.wait(0.05)
+            prompt:InputHoldEnd()
+        end)
+    end
+
+    BatonSwim.State.PromptGraceUntil = os.clock() + Config.BatonSwim.PromptGraceSeconds
+
+    -- Wait briefly for the prompt to disable so it does not double-fire.
+    local deadline = os.clock() + Config.BatonSwim.PromptDisableTimeout
+    while prompt.Parent and prompt.Enabled and os.clock() < deadline do
+        if not ClassController:Wait(sessionId, BatonSwim, 0.05) then
+            return false
+        end
+    end
+
+    if not ClassController:Wait(sessionId, BatonSwim, Config.BatonSwim.PostFireWait) then
+        return false
+    end
+
+    return true
+end
+
+function BatonSwim:IsEnabled()
+    return Config.BatonSwim.Enabled and _G.AutoEnableBatonSwim ~= false
+end
+
+function BatonSwim:CheckOverride()
+    if batonClassMatches() then
+        return true
+    end
+
+    if isAnotherRegisteredClassActive() then
+        return false
+    end
+
+    if os.clock() < self.State.PromptGraceUntil then
+        return true
+    end
+
+    -- Fallback activation when CurrentClass does not contain "baton"/"relay":
+    -- throttled lookup activates only if an enabled prompt for this account exists.
+    local main, prompt = findNextBatonAction(true)
+    return main ~= nil and prompt ~= nil
+end
+
+function BatonSwim:CanStart()
+    return self:CheckOverride()
+end
+
+function BatonSwim:Run(sessionId)
+    Logger.Debug("🏊 [BatonSwim] Automation active.")
+
+    while ClassController:IsSessionActive(sessionId, self) do
+        local targetMain, targetPrompt, label = findNextBatonAction(true)
+
+        if targetMain and targetPrompt then
+            tpAndFireBatonPrompt(sessionId, targetMain, targetPrompt, label)
+        else
+            if not ClassController:Wait(sessionId, self, Config.BatonSwim.PollInterval) then
+                break
+            end
+        end
+    end
+end
+
+function BatonSwim:Stop()
+    self.State.PromptGraceUntil = 0
+    if self.State.CachedMinigame and self.State.CachedMinigame.Parent == nil then
+        self.State.CachedMinigame = nil
+    end
+end
+
+ClassController:Register(BatonSwim)
+end -- scope: BatonSwim
 
 -- ========================================================================
 -- 📚 HOMEWORK MODULE (REBUILT FROM RH4HomeworkLocalScript)
