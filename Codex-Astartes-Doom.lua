@@ -712,44 +712,62 @@ end)
 -- the original Art Class script performed the setup before its Art bot began.
 do
 local AUTO_OUTFIT_NAMES = {
-    "Luna","Angel","Mimi","Yuna","Ari","Lily","Misa","Aiko",
-    "Sora","Kira","Nini","Rin","Yuki","Nyla","Ava","Bella",
-    "Skye","Ivy","Chloe","Mika","Emi","Noa","Coco","Suki",
-    "Nova","Celeste","Mochi","Peach","Daisy","Rosie","Willow","Aurora",
-    "Violet","Serenity","Melody","Dream","Cupid","Cherry","Blair","Ophelia",
-    "Aster","Nyx","Freya","Evelyn","Elodie","Hazel","Sabrina","Sylvie"
+    "Hannah","Maya","Claire","Sophie","Tessa","Naomi","Grace","Zoe",
+    "Audrey","Lydia","Nora","Ruby","Stella","Clara","Elena","Camille",
+    "Gemma","Sienna","Margot","Talia","Sadie","Paige","Cora","Mila",
+    "Isla","Amara","Laila","Rory","Quinn","Reese","Eden","Wren",
+    "Lola","Josie","Hattie","Penny","Gigi","Brie","Bea","Elle",
+    "Kelsey","Amber","Morgan","Sydney","Brooke","Jenna","Haley","Megan",
+    "Celine","Colette","Daphne","Estelle","Fiora","Giselle","Helena","Irene",
+    "Juliet","Karina","Leona","Mabel","Nadia","Olive","Phoebe","Raquel",
+    "Selena","Thea","Valerie","Wendy","Ximena","Yara","Zara","Alina",
+    "Bianca","Carmen","Delilah","Esme","Fiona","Gianna","Harper","Ines",
+    "Jade","Kyla","Lainey","Mae","Nina","Opal","Poppy","Rhea",
+    "Skylar","Tori","Una","Vera","Willa","Zelda","Avery","Brielle",
+    "Callie","Dalia","Ember","Flora","Greta","Heidi","Iris","Juno",
+    "Keira","Lana","Maren","Nola","Orla","Piper","Rowan","Sage",
+    "Tatum","Vivi","Winter","Yvette","Zuri","Anika","Camila","Dina"
 }
 
 local AUTO_OUTFIT_PFPS = {
     "rbxassetid://115029257457567",
-    "rbxassetid://88815506216062"
+    "rbxassetid://86188928793281",
+    "rbxassetid://111250835392849",
+    "rbxassetid://18405562420",
+    "rbxassetid://7941712637",
+    "rbxassetid://8578542461"
 }
 
-local AUTO_OUTFIT_HAIRS = {
-    "Avrilla's Chained Tails","Avrilla's Buns","Buzzy Bunz","Chromae's Braid",
-    "Cupid's Touch Bantu Knots","Deepsea Radiant Puffs","Fallen Fae's Chopped Braids",
-    "Fallen Fae's Longing Braids","Fallen Fae's Messy Bob","Fallen Fae's Reminiscing Braids",
-    "Fountain Girl's Blowing Hair","Fountain Girl's Diamond Blowing Hair",
-    "Fountain Girl's Diamond Hair","Fountain Girl's Hair","Hibiscus Curls",
-    "Hibiscus Waves","Inventor's Top Bun","Inventor's Top Bun Windy"
-}
+local AUTO_OUTFIT_RNG = Random.new(
+    math.floor(os.clock() * 100000) + (tonumber(LocalPlayer.UserId) or 0)
+)
 
-local AUTO_OUTFIT_OUTFITS = {
-    "2026July1","2026July2","2026July3","2026July4","2026July5","2026July6",
-    "2026July7","2026July8","2026July9","2026July10","2026July11","2026July12",
-    "2026July13","2026July14","2026July15","2026July16","2026July17","2026July18",
-    "2026July19","2026July20","2026July21","2026July22","2026July23","2026July24",
-    "2026July25","2026July26","2026June1","2026June2","2026June3","2026June4",
-    "2026June5","2026June6"
-}
+local function pickAutoOutfitName()
+    local base = AUTO_OUTFIT_NAMES[AUTO_OUTFIT_RNG:NextInteger(1, #AUTO_OUTFIT_NAMES)]
+    base = string.upper(string.sub(base, 1, 1)) .. string.lower(string.sub(base, 2))
 
-local AUTO_OUTFIT_FACES = {
-    "Winnie","90s Grunge","Animal Nose","Apocalypse Survivor","Apocalypse Survivor v2",
-    "Boba Pearls","Cheetah","Daring Diva","Enchanted Eyes","Faye","Fern",
-    "Flower Garden","Futuristic Cyborg","Glazed Donut","Huh?","Iris","Jellyfish Dreams",
-    "Lipliner","Maeve","Peachy","Petals","Pink Glow","Queen of the Sirens",
-    "Royale Queen","Shade","Sunblock V1","Sunblock V2","Sunburn","Sunshine",
-    "Tanning Day","Ultra Gloss","Water Goddess"
+    local roll = AUTO_OUTFIT_RNG:NextInteger(1, 100)
+    if roll <= 60 then
+        return base
+    elseif roll <= 82 then
+        return string.lower(base)
+    elseif roll <= 92 then
+        local suffixes = { ".", "~", "!", " ♡", " ★", " ✿" }
+        local pick = suffixes[AUTO_OUTFIT_RNG:NextInteger(1, #suffixes)]
+        return (AUTO_OUTFIT_RNG:NextInteger(0, 1) == 1 and string.lower(base) or base) .. pick
+    else
+        local prefixes = { ".", "♡ ", "★ ", "~" }
+        local pick = prefixes[AUTO_OUTFIT_RNG:NextInteger(1, #prefixes)]
+        return pick .. string.lower(base)
+    end
+end
+
+local IGNORED_DRESSUP_NAMES = {
+    template = true,
+    placeholder = true,
+    spacer = true,
+    divider = true,
+    loading = true
 }
 
 local AUTO_OUTFIT_STATE = {
@@ -1040,6 +1058,126 @@ local function startAutoOutfitDoneWatcher()
     Logger.Debug("👗 [AutoOutfit] Done watcher armed.")
 end
 
+local function resolveDressUpButton(child, preferredButtonName)
+    if preferredButtonName then
+        local explicit = child:FindFirstChild(preferredButtonName)
+        if explicit and explicit:IsA("GuiButton") and explicit.Visible then
+            return explicit
+        end
+    end
+
+    if child:IsA("GuiButton") then
+        return child
+    end
+
+    local named = child:FindFirstChild("Button")
+    if named and named:IsA("GuiButton") and named.Visible then
+        return named
+    end
+
+    -- Fallback for Frame-wrapped cards: pick the largest visible button
+    -- and ignore smaller corner Favorite/Heart icons.
+    local bestButton, bestArea = nil, -1
+    for _, desc in ipairs(child:GetDescendants()) do
+        if desc:IsA("GuiButton") and desc.Visible then
+            local lower = string.lower(desc.Name)
+            if not string.find(lower, "fav", 1, true)
+                and not string.find(lower, "heart", 1, true)
+            then
+                local area = desc.AbsoluteSize.X * desc.AbsoluteSize.Y
+                if area > bestArea then
+                    bestButton = desc
+                    bestArea = area
+                end
+            end
+        end
+    end
+
+    return bestButton
+end
+
+local function getDynamicDressUpEntries(container, preferredButtonName)
+    local entries = {}
+    if not container then return entries end
+
+    for _, child in ipairs(container:GetChildren()) do
+        if child:IsA("GuiObject")
+            and child.Visible
+            and not IGNORED_DRESSUP_NAMES[string.lower(child.Name)]
+        then
+            local button = resolveDressUpButton(child, preferredButtonName)
+            if button and button.Visible
+                and button.AbsoluteSize.X > 0
+                and button.AbsoluteSize.Y > 0
+            then
+                table.insert(entries, {
+                    Name = child.Name,
+                    Entry = child,
+                    Button = button
+                })
+            end
+        end
+    end
+
+    return entries
+end
+
+local function pickDynamicDressUpEntry(container, preferredButtonName)
+    if not container then return nil end
+
+    local started = os.clock()
+    local entries = getDynamicDressUpEntries(container, preferredButtonName)
+
+    while #entries == 0 and os.clock() - started < Config.AutoOutfit.UiTimeout do
+        autoOutfitWait(Config.AutoOutfit.PollRate)
+        entries = getDynamicDressUpEntries(container, preferredButtonName)
+    end
+
+    if #entries == 0 then return nil end
+
+    -- Short settle so the rest of the grid finishes populating before rolling.
+    autoOutfitWait(0.15)
+    entries = getDynamicDressUpEntries(container, preferredButtonName)
+    if #entries == 0 then return nil end
+
+    return entries[AUTO_OUTFIT_RNG:NextInteger(1, #entries)]
+end
+
+local function scrollDressUpEntryIntoView(container, entry)
+    if not container or not entry then return end
+
+    local scroller = container:IsA("ScrollingFrame")
+        and container
+        or container:FindFirstAncestorWhichIsA("ScrollingFrame")
+
+    if not scroller then return end
+
+    pcall(function()
+        local relY = entry.AbsolutePosition.Y
+            - scroller.AbsolutePosition.Y
+            + scroller.CanvasPosition.Y
+        scroller.CanvasPosition = Vector2.new(
+            scroller.CanvasPosition.X,
+            math.max(0, relY - 20)
+        )
+    end)
+
+    autoOutfitWait(0.08)
+end
+
+local function equipDynamicDressUpItem(label, container, preferredButtonName)
+    local picked = pickDynamicDressUpEntry(container, preferredButtonName)
+    if not picked then
+        Logger.Debug("⚠️ [AutoOutfit] No clickable entries found for " .. tostring(label))
+        return false
+    end
+
+    scrollDressUpEntryIntoView(container, picked.Entry)
+    autoOutfitHybridClick(picked.Button)
+    Logger.Debug("🎨 [AutoOutfit] " .. tostring(label) .. " -> " .. tostring(picked.Name))
+    return true
+end
+
 local function runAutoOutfit()
     if not Config.AutoOutfit.Enabled then return end
 
@@ -1082,7 +1220,7 @@ local function runAutoOutfit()
     Logger.Debug("🎨 [AutoOutfit] Starting RP name / PFP / outfit setup.")
 
     -- 1) RP NAME
-    local randomName = AUTO_OUTFIT_NAMES[math.random(1, #AUTO_OUTFIT_NAMES)]
+    local randomName = pickAutoOutfitName()
 
     if rpNameBox:IsA("TextBox") then
         pcall(function()
@@ -1107,7 +1245,7 @@ local function runAutoOutfit()
         or ReplicatedStorage:WaitForChild("UpdateProfilePicture", Config.AutoOutfit.UiTimeout)
 
     if pfpRemote and pfpRemote:IsA("RemoteEvent") then
-        local pfp = AUTO_OUTFIT_PFPS[math.random(1, #AUTO_OUTFIT_PFPS)]
+        local pfp = AUTO_OUTFIT_PFPS[AUTO_OUTFIT_RNG:NextInteger(1, #AUTO_OUTFIT_PFPS)]
         pcall(function()
             pfpRemote:FireServer(pfp)
         end)
@@ -1145,47 +1283,25 @@ local function runAutoOutfit()
         return
     end
 
-    -- OUTFIT
+    -- OUTFIT (dynamic from ClothesFrame.ClothesPage)
     local outfitTab = firstSelection:FindFirstChild("Outfit")
     autoOutfitVimClick(outfitTab)
     autoOutfitWait(Config.AutoOutfit.StepDelay)
 
-    local randomOutfit = AUTO_OUTFIT_OUTFITS[math.random(1, #AUTO_OUTFIT_OUTFITS)]
     local clothesFrame = centralFrame:FindFirstChild("ClothesFrame")
     local clothesPage = clothesFrame and clothesFrame:FindFirstChild("ClothesPage")
-    local outfitElement = clothesPage and (
-        clothesPage:FindFirstChild(randomOutfit)
-        or clothesPage:WaitForChild(randomOutfit, Config.AutoOutfit.UiTimeout)
-    )
-
-    if outfitElement then
-        autoOutfitHybridClick(outfitElement)
-        Logger.Debug("🎨 [AutoOutfit] Outfit -> " .. tostring(randomOutfit))
-    else
-        Logger.Debug("⚠️ [AutoOutfit] Outfit missing: " .. tostring(randomOutfit))
-    end
+    equipDynamicDressUpItem("Outfit", clothesPage)
 
     autoOutfitWait(Config.AutoOutfit.StepDelay)
 
-    -- FACE
+    -- FACE (dynamic from MakeupFrame.FullFaceFrame.MakeupPage)
     autoOutfitVimClick(firstSelection:FindFirstChild("Face"))
     autoOutfitWait(Config.AutoOutfit.StepDelay)
 
-    local randomFace = AUTO_OUTFIT_FACES[math.random(1, #AUTO_OUTFIT_FACES)]
     local makeupFrame = centralFrame:FindFirstChild("MakeupFrame")
     local fullFaceFrame = makeupFrame and makeupFrame:FindFirstChild("FullFaceFrame")
     local makeupPage = fullFaceFrame and fullFaceFrame:FindFirstChild("MakeupPage")
-    local faceElement = makeupPage and (
-        makeupPage:FindFirstChild(randomFace)
-        or makeupPage:WaitForChild(randomFace, Config.AutoOutfit.UiTimeout)
-    )
-
-    if faceElement then
-        autoOutfitHybridClick(faceElement)
-        Logger.Debug("🎨 [AutoOutfit] Face -> " .. tostring(randomFace))
-    else
-        Logger.Debug("⚠️ [AutoOutfit] Face missing: " .. tostring(randomFace))
-    end
+    equipDynamicDressUpItem("Face", makeupPage)
 
     autoOutfitWait(Config.AutoOutfit.StepDelay)
 
@@ -1237,25 +1353,13 @@ local function runAutoOutfit()
         autoOutfitWait(Config.AutoOutfit.StepDelay)
     end
 
-    -- HAIR
+    -- HAIR (dynamic from HairFrame.Inner)
     autoOutfitVimClick(firstSelection:FindFirstChild("Hairstyle"))
     autoOutfitWait(Config.AutoOutfit.StepDelay)
 
-    local randomHair = AUTO_OUTFIT_HAIRS[math.random(1, #AUTO_OUTFIT_HAIRS)]
     local hairFrame = centralFrame:FindFirstChild("HairFrame")
     local hairInner = hairFrame and hairFrame:FindFirstChild("Inner")
-    local hairEntry = hairInner and (
-        hairInner:FindFirstChild(randomHair)
-        or hairInner:WaitForChild(randomHair, Config.AutoOutfit.UiTimeout)
-    )
-    local hairButton = hairEntry and hairEntry:FindFirstChild("Button")
-
-    if hairButton then
-        autoOutfitHybridClick(hairButton)
-        Logger.Debug("🎨 [AutoOutfit] Hair -> " .. tostring(randomHair))
-    else
-        Logger.Debug("⚠️ [AutoOutfit] Hair missing: " .. tostring(randomHair))
-    end
+    equipDynamicDressUpItem("Hair", hairInner, "Button")
 
     autoOutfitWait(Config.AutoOutfit.StepDelay)
 
