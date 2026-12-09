@@ -78,7 +78,7 @@ local makeHttpRequest = request or http_request or (http and http.request) or fl
 -- ========================================================================
 -- ⚙️ CENTRALIZED CONFIGURATION
 -- ========================================================================
-if _G.AutoEnableBasketball == nil then _G.AutoEnableBasketball = true end
+if _G.AutoEnableBasketball == nil then _G.AutoEnableBasketball = false end
 if _G.AutoEnablePotionologyClass == nil then _G.AutoEnablePotionologyClass = true end
 if _G.AutoEnableArchery == nil then _G.AutoEnableArchery = true end
 if _G.AutoEnableShopping == nil then _G.AutoEnableShopping = true end
