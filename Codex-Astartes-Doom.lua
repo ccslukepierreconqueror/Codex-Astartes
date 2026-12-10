@@ -1,6 +1,6 @@
 -- ========================================================================
 -- 🎓 CAMPUS 4 CLASS AUTOMATION FRAMEWORK (V78 + BATON SWIM + FRIEND TRADE STATUS LOGIC)
--- Includes: 🌙 Nightly Locker + Tidy | 🍳 Breakfast | 🏀 Basketball | 🔭 Star Gazing | 🧚 Fairy Flight | 💻 Computer | 🏊 Swim Spinner | 🏊 Baton Swim | 🧪 Potionology | 🏹 Archery | 🛒 Shopping | 📚 Homework | 📖 Study Hall | 📝 English | 🤖 API Captcha
+-- Includes: 🌙 Nightly Locker + Tidy | 🏷️ Auto RP Name | ✅ Swim Locker Checkmark | 🍳 Breakfast | 🏀 Basketball | 🔭 Star Gazing | 🧚 Fairy Flight | 💻 Computer | 🏊 Swim Spinner | 🏊 Baton Swim | 🧪 Potionology | 🏹 Archery | 🛒 Shopping | 📚 Homework | 📖 Study Hall | 📝 English | 🤖 API Captcha
 
 -- ========================================================================
 if not game:IsLoaded() then game.Loaded:Wait() end
@@ -78,7 +78,7 @@ local makeHttpRequest = request or http_request or (http and http.request) or fl
 -- ========================================================================
 -- ⚙️ CENTRALIZED CONFIGURATION
 -- ========================================================================
-if _G.AutoEnableBasketball == nil then _G.AutoEnableBasketball = false end
+if _G.AutoEnableBasketball == nil then _G.AutoEnableBasketball = true end
 if _G.AutoEnablePotionologyClass == nil then _G.AutoEnablePotionologyClass = true end
 if _G.AutoEnableArchery == nil then _G.AutoEnableArchery = true end
 if _G.AutoEnableShopping == nil then _G.AutoEnableShopping = true end
@@ -88,6 +88,8 @@ if _G.AutoEnableFairyFlight == nil then _G.AutoEnableFairyFlight = true end
 if _G.AutoEnableStarGazing == nil then _G.AutoEnableStarGazing = true end
 if _G.AutoEnableBreakfast == nil then _G.AutoEnableBreakfast = true end
 if _G.AutoStockCrystalIce == nil then _G.AutoStockCrystalIce = false end
+if _G.AutoEnableAutoRPName == nil then _G.AutoEnableAutoRPName = true end
+if _G.AutoCloseSwimLockerDressUp == nil then _G.AutoCloseSwimLockerDressUp = true end
 if _G.AutoEnableStudyHall == nil then _G.AutoEnableStudyHall = true end
 if _G.AutoEnableSwimSpinner == nil then _G.AutoEnableSwimSpinner = true end
 if _G.AutoEnableBatonSwim == nil then _G.AutoEnableBatonSwim = true end
@@ -189,6 +191,24 @@ local Config = { Debug = false, -- true = show detailed class diagnostics
         PurchaseDelay = 0.60,
         VerifyTimeout = 3.50,
         PollRate = 0.10
+    }, AutoRPName = {
+        Enabled = _G.AutoEnableAutoRPName,
+        StartDelay = 3.0,
+        UiTimeout = 8.0,
+        PollRate = 0.10,
+        DecorationChance = 0.75 -- 0.0 to 1.0 (set 1.0 to always add ♡, !, or ~)
+    }, SwimLockerCheckmark = {
+        Enabled = _G.AutoCloseSwimLockerDressUp,
+        -- false = closes CharacterCreation checkmark even if it stayed open into Evening at Royale High.
+        -- true  = only clicks Done while CurrentClass matches ClassKeywords (e.g. Swim Locker Room).
+        OnlyDuringSwimLocker = false,
+        ClassKeywords = { "swim", "locker", "pool", "dressed", "fashion" },
+        ClickDelayMin = 0.45,
+        ClickDelayMax = 0.90,
+        SignalWait = 0.45,
+        CloseTimeout = 1.25,
+        PollRate = 1.25,
+        UiTimeout = 10.0
     }, AccountMonitor = {
         Enabled = _G.AutoEnableAccountMonitor,
         ValueRefreshRate = 1.00,
@@ -687,6 +707,129 @@ Runtime.SpawnFarming(function()
 end)
 
 -- ========================================================================
+-- 🏷️ AUTO RP NAME (RP NAME ONLY - NO DRESS UP / NO DONE BUTTON)
+-- ========================================================================
+-- Startup-only behavior:
+--   • Skip if a custom RP name already exists.
+--   • Otherwise set a randomized RP name via HUD.Frame.Top.RPName with
+--     ♡, !, and ~ variations only.
+do
+local AUTO_RP_NAMES = {
+    "Hannah","Maya","Claire","Sophie","Tessa","Naomi","Grace","Zoe",
+    "Audrey","Lydia","Nora","Ruby","Stella","Clara","Elena","Camille",
+    "Gemma","Sienna","Margot","Talia","Sadie","Paige","Cora","Mila",
+    "Isla","Amara","Laila","Rory","Quinn","Reese","Eden","Wren",
+    "Lola","Josie","Hattie","Penny","Gigi","Brie","Bea","Elle",
+    "Kelsey","Amber","Morgan","Sydney","Brooke","Jenna","Haley","Megan",
+    "Celine","Colette","Daphne","Estelle","Fiora","Giselle","Helena","Irene",
+    "Juliet","Karina","Leona","Mabel","Nadia","Olive","Phoebe","Raquel",
+    "Selena","Thea","Valerie","Wendy","Ximena","Yara","Zara","Alina",
+    "Bianca","Carmen","Delilah","Esme","Fiona","Gianna","Harper","Ines",
+    "Jade","Kyla","Lainey","Mae","Nina","Opal","Poppy","Rhea",
+    "Skylar","Tori","Una","Vera","Willa","Zelda","Avery","Brielle",
+    "Callie","Dalia","Ember","Flora","Greta","Heidi","Iris","Juno",
+    "Keira","Lana","Maren","Nola","Orla","Piper","Rowan","Sage",
+    "Tatum","Vivi","Winter","Yvette","Zuri","Anika","Camila","Dina"
+}
+
+local AUTO_RP_RNG = Random.new(
+    math.floor(os.clock() * 100000) + (tonumber(LocalPlayer.UserId) or 0)
+)
+
+local function pickAutoRPName()
+    local base = AUTO_RP_NAMES[AUTO_RP_RNG:NextInteger(1, #AUTO_RP_NAMES)]
+    base = string.upper(string.sub(base, 1, 1)) .. string.lower(string.sub(base, 2))
+
+    local styled = (AUTO_RP_RNG:NextInteger(1, 100) <= 45) and string.lower(base) or base
+    local chance = math.clamp(tonumber(Config.AutoRPName.DecorationChance) or 0.75, 0, 1)
+
+    if AUTO_RP_RNG:NextNumber() > chance then
+        return styled
+    end
+
+    local styleRoll = AUTO_RP_RNG:NextInteger(1, 100)
+    if styleRoll <= 72 then
+        local suffixes = { " ♡", "♡", "!", "~" }
+        local pick = suffixes[AUTO_RP_RNG:NextInteger(1, #suffixes)]
+        return styled .. pick
+    else
+        local prefixes = { "♡ ", "~" }
+        local pick = prefixes[AUTO_RP_RNG:NextInteger(1, #prefixes)]
+        return pick .. styled
+    end
+end
+
+local function autoRPNameWait(duration)
+    local remaining = math.max(0, tonumber(duration) or 0)
+
+    while remaining > 0 do
+        while _G.Campus4Runtime.CaptchaActive or captchaVisible() do
+            task.wait(Config.AutoRPName.PollRate)
+        end
+
+        local slice = math.min(remaining, 0.10)
+        task.wait(slice)
+        remaining -= slice
+    end
+end
+
+local function runAutoRPName()
+    if not Config.AutoRPName.Enabled then return end
+
+    autoRPNameWait(Config.AutoRPName.StartDelay)
+
+    while _G.Campus4Runtime.CaptchaActive or captchaVisible() do
+        task.wait(Config.AutoRPName.PollRate)
+    end
+
+    local rpNameBox = Utils.deepWait(PlayerGui, Config.AutoRPName.UiTimeout, "HUD", "Frame", "Top", "RPName")
+    if not rpNameBox then
+        Logger.Warn("⚠️ [AutoRPName] HUD.Frame.Top.RPName was not found.")
+        return
+    end
+
+    local currentText = tostring(rpNameBox.Text or "")
+    local username = tostring(LocalPlayer.Name or "")
+    local displayName = tostring(LocalPlayer.DisplayName or "")
+    local lowered = string.lower(currentText)
+
+    -- Leave accounts that already have a custom RP name untouched.
+    if currentText ~= ""
+        and lowered ~= string.lower(username)
+        and lowered ~= string.lower(displayName)
+    then
+        Logger.Debug("🏷️ [AutoRPName] Existing custom RP name detected; skipped.")
+        return
+    end
+
+    local randomName = pickAutoRPName()
+
+    if rpNameBox:IsA("TextBox") then
+        pcall(function()
+            rpNameBox:CaptureFocus()
+            task.wait(0.05)
+            rpNameBox.Text = randomName
+            task.wait(0.05)
+            rpNameBox:ReleaseFocus(true)
+        end)
+    else
+        pcall(function()
+            rpNameBox.Text = randomName
+        end)
+    end
+
+    Logger.Debug("🏷️ [AutoRPName] RP name -> " .. tostring(randomName))
+end
+
+Runtime.SpawnFarming(function()
+    local ok, err = pcall(runAutoRPName)
+    if not ok then
+        Logger.Warn("❌ [AutoRPName] " .. tostring(err))
+    end
+end)
+end
+
+-- ========================================================================
 -- ⚙️ INITIAL SETTINGS & UI NUKE
 -- ========================================================================
 Runtime.SpawnFarming(function()
@@ -773,6 +916,240 @@ local function getCharacter()
     if not humanoid or not rootPart or humanoid.Health <= 0 then return nil, nil, nil end
     return character, humanoid, rootPart
 end
+
+-- ========================================================================
+-- ✅ SWIM LOCKER / DRESS UP CHECKMARK (DONE) AUTO-CLICKER
+-- ========================================================================
+-- Clicks only the green checkmark (CharacterCreation.Main.FirstSelection.Done)
+-- when Campus 4 opens Dress Up during Swim Locker Room / dress-up periods.
+-- Never equips or modifies outfits, hair, face, body, or profile picture.
+do
+local CheckmarkState = {
+    Closing = false,
+    LastAttemptAt = 0
+}
+
+local function matchesSwimLockerClass()
+    if not Config.SwimLockerCheckmark.OnlyDuringSwimLocker then
+        return true
+    end
+
+    local className = normalizeClassName(getCurrentClassName())
+    for _, keyword in ipairs(Config.SwimLockerCheckmark.ClassKeywords) do
+        if string.find(className, keyword, 1, true) ~= nil then
+            return true
+        end
+    end
+    return false
+end
+
+local function getDoneCheckmarkRefs()
+    local characterCreation = PlayerGui:FindFirstChild("CharacterCreation")
+    local main = characterCreation and characterCreation:FindFirstChild("Main")
+    local firstSelection = main and main:FindFirstChild("FirstSelection")
+    local doneButton = firstSelection and firstSelection:FindFirstChild("Done")
+    return characterCreation, main, doneButton
+end
+
+local function waitUntilCharacterCreationClosed(characterCreation, timeout)
+    local deadline = os.clock() + timeout
+    while characterCreation.Parent and characterCreation.Enabled and os.clock() < deadline do
+        task.wait(0.05)
+    end
+    return not characterCreation.Parent or characterCreation.Enabled == false
+end
+
+local function fireDoneCheckmarkSignals(doneButton)
+    if not doneButton then return false end
+
+    local target = doneButton:IsA("GuiButton")
+        and doneButton
+        or doneButton:FindFirstChildWhichIsA("GuiButton", true)
+        or doneButton
+
+    local fired = false
+    local events = { "MouseButton1Down", "MouseButton1Click", "Activated" }
+
+    if type(firesignal) == "function" then
+        for _, eventName in ipairs(events) do
+            local ok = pcall(function()
+                local signal = target[eventName]
+                if signal then firesignal(signal) end
+            end)
+            if ok then fired = true end
+        end
+    end
+
+    if type(getconnections) == "function" then
+        for _, eventName in ipairs(events) do
+            pcall(function()
+                local signal = target[eventName]
+                if not signal then return end
+                for _, conn in ipairs(getconnections(signal)) do
+                    conn:Fire()
+                    fired = true
+                end
+            end)
+        end
+    end
+
+    return fired
+end
+
+local function fallbackCloseDressUpState(characterCreation, main)
+    if not characterCreation or characterCreation.Enabled == false then return true end
+
+    if main then
+        local magic = main:FindFirstChild("Magic")
+        if magic and magic:IsA("Sound") then
+            pcall(function() magic:Play() end)
+        end
+    end
+
+    pcall(function()
+        characterCreation.Enabled = false
+    end)
+
+    local hud = PlayerGui:FindFirstChild("HUD")
+    local cameraEvent = hud and hud:FindFirstChild("CharacterCustomizationCamera")
+    if cameraEvent then
+        pcall(function()
+            if cameraEvent:IsA("BindableEvent") then
+                cameraEvent:Fire(false)
+            elseif cameraEvent:IsA("RemoteEvent") then
+                cameraEvent:FireServer(false)
+            end
+        end)
+    end
+
+    local network = ReplicatedStorage:FindFirstChild("Network")
+    local functions = network and network:FindFirstChild("Functions")
+    local gui = functions and functions:FindFirstChild("Gui")
+    local rpName = gui and gui:FindFirstChild("RPName")
+    local recolor = rpName and rpName:FindFirstChild("Recolor")
+    local refreshMatching = recolor and recolor:FindFirstChild("RefreshMatching")
+    if refreshMatching and refreshMatching:IsA("RemoteEvent") then
+        pcall(function() refreshMatching:FireServer() end)
+    end
+
+    return characterCreation.Enabled == false
+end
+
+local function clickDoneCheckmark()
+    if not Config.SwimLockerCheckmark.Enabled then return false end
+    if CheckmarkState.Closing then return false end
+    if not matchesSwimLockerClass() then return false end
+    if _G.Campus4Runtime.CaptchaActive or captchaVisible() then return false end
+
+    local characterCreation, main, doneButton = getDoneCheckmarkRefs()
+    if not characterCreation or characterCreation.Enabled == false then
+        return true
+    end
+
+    local now = os.clock()
+    if now - CheckmarkState.LastAttemptAt < 0.75 then
+        return false
+    end
+    CheckmarkState.LastAttemptAt = now
+    CheckmarkState.Closing = true
+
+    local closed = false
+    local ok, err = pcall(function()
+        -- Short humanized settle so Done.slide finishes binding after opening
+        local minD = tonumber(Config.SwimLockerCheckmark.ClickDelayMin) or 0.45
+        local maxD = tonumber(Config.SwimLockerCheckmark.ClickDelayMax) or 0.90
+        local waitSec = minD + math.random() * math.max(0, maxD - minD)
+        task.wait(waitSec)
+
+        if _G.Campus4Runtime.CaptchaActive or captchaVisible() then return end
+        characterCreation, main, doneButton = getDoneCheckmarkRefs()
+        if not characterCreation or characterCreation.Enabled == false then
+            closed = true
+            return
+        end
+
+        -- 1) Primary: trigger Done's real signal handlers (works behind overlay & at 180x180)
+        if doneButton then
+            fireDoneCheckmarkSignals(doneButton)
+            if waitUntilCharacterCreationClosed(characterCreation, Config.SwimLockerCheckmark.SignalWait) then
+                closed = true
+                Logger.Debug("✅ [SwimLocker] Clicked Done checkmark via signal.")
+                return
+            end
+
+            -- 2) Fallback: real GUI click on the green checkmark button
+            local clickTarget = doneButton:IsA("GuiButton")
+                and doneButton
+                or doneButton:FindFirstChildWhichIsA("GuiButton", true)
+                or doneButton
+            if clickTarget and clickTarget:IsA("GuiObject")
+                and clickTarget.AbsoluteSize.X > 0
+                and clickTarget.AbsoluteSize.Y > 0
+            then
+                Utils.clickGuiObject(clickTarget)
+                if waitUntilCharacterCreationClosed(characterCreation, Config.SwimLockerCheckmark.CloseTimeout) then
+                    closed = true
+                    Logger.Debug("✅ [SwimLocker] Clicked Done checkmark via VIM.")
+                    return
+                end
+            end
+        end
+
+        -- 3) Final fallback: run Done.slide's camera + ScreenGui close sequence directly
+        closed = fallbackCloseDressUpState(characterCreation, main)
+        if closed then
+            Logger.Debug("✅ [SwimLocker] Closed Dress Up via MoveOut fallback.")
+        end
+    end)
+
+    CheckmarkState.Closing = false
+    if not ok then
+        Logger.Warn("⚠️ [SwimLocker] Checkmark click error: " .. tostring(err))
+    end
+    return closed
+end
+
+if Config.SwimLockerCheckmark.Enabled then
+    Runtime.SpawnFarming(function()
+        local characterCreation = PlayerGui:FindFirstChild("CharacterCreation")
+            or PlayerGui:WaitForChild("CharacterCreation", Config.SwimLockerCheckmark.UiTimeout)
+
+        if not characterCreation then
+            Logger.Warn("⚠️ [SwimLocker] CharacterCreation GUI not found; checkmark watcher skipped.")
+            return
+        end
+
+        local function queueCheckmarkClick()
+            if characterCreation.Parent
+                and characterCreation.Enabled
+                and matchesSwimLockerClass()
+                and not CheckmarkState.Closing
+            then
+                Runtime.Spawn(clickDoneCheckmark)
+            end
+        end
+
+        Runtime.Connect(characterCreation:GetPropertyChangedSignal("Enabled"), queueCheckmarkClick)
+        Runtime.Connect(CurrentClass:GetPropertyChangedSignal("Text"), queueCheckmarkClick)
+
+        local main = characterCreation:FindFirstChild("Main")
+        if main and main:IsA("GuiObject") then
+            Runtime.Connect(main:GetPropertyChangedSignal("Visible"), queueCheckmarkClick)
+        end
+
+        -- Handle if Dress Up was already open when the script loaded
+        queueCheckmarkClick()
+
+        -- Low-frequency safety poll in case a property signal is missed
+        while characterCreation.Parent do
+            if characterCreation.Enabled and matchesSwimLockerClass() then
+                clickDoneCheckmark()
+            end
+            task.wait(Config.SwimLockerCheckmark.PollRate)
+        end
+    end)
+end
+end -- scope: SwimLockerCheckmark
 
 -- ========================================================================
 -- 🎓 SHARED CLASS CONTROLLER
