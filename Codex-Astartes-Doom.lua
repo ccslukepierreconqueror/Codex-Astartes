@@ -1,6 +1,6 @@
 -- ========================================================================
 -- 🎓 CAMPUS 4 CLASS AUTOMATION FRAMEWORK (V78 + BATON SWIM + FRIEND TRADE STATUS LOGIC)
--- Includes: 🌙 Nightly Locker + Tidy | 🏷️ Auto RP Name | ✅ Swim Locker Checkmark | 🍳 Breakfast | 🏀 Basketball | 🔭 Star Gazing | 🧚 Fairy Flight | 💻 Computer | 🏊 Swim Spinner | 🏊 Baton Swim | 🧪 Potionology | 🏹 Archery | 🛒 Shopping | 📚 Homework | 📖 Study Hall | 📝 English | 🤖 API Captcha
+-- Includes: 🌙 Nightly Locker + Tidy | 🏷️ Auto RP Name + PFP | ✅ Swim Locker Checkmark | 🍳 Breakfast | 🏀 Basketball | 🔭 Star Gazing | 🧚 Fairy Flight | 💻 Computer | 🏊 Swim Spinner | 🏊 Baton Swim | 🧪 Potionology | 🏹 Archery | 🛒 Shopping | 📚 Homework | 📖 Study Hall | 📝 English | 🤖 API Captcha
 
 -- ========================================================================
 if not game:IsLoaded() then game.Loaded:Wait() end
@@ -89,6 +89,7 @@ if _G.AutoEnableStarGazing == nil then _G.AutoEnableStarGazing = true end
 if _G.AutoEnableBreakfast == nil then _G.AutoEnableBreakfast = true end
 if _G.AutoStockCrystalIce == nil then _G.AutoStockCrystalIce = false end
 if _G.AutoEnableAutoRPName == nil then _G.AutoEnableAutoRPName = true end
+if _G.AutoEnableAutoPFP == nil then _G.AutoEnableAutoPFP = true end
 if _G.AutoCloseSwimLockerDressUp == nil then _G.AutoCloseSwimLockerDressUp = true end
 if _G.AutoEnableStudyHall == nil then _G.AutoEnableStudyHall = true end
 if _G.AutoEnableSwimSpinner == nil then _G.AutoEnableSwimSpinner = true end
@@ -193,7 +194,10 @@ local Config = { Debug = false, -- true = show detailed class diagnostics
         PollRate = 0.10
     }, AutoRPName = {
         Enabled = _G.AutoEnableAutoRPName,
+        ProfilePictureEnabled = _G.AutoEnableAutoPFP,
+        SkipPFPWhenRPNameExists = true, -- Set false to also assign a PFP to accounts that already have a custom RP name
         StartDelay = 3.0,
+        ProfilePictureDelay = 1.0,
         UiTimeout = 8.0,
         PollRate = 0.10,
         DecorationChance = 0.75 -- 0.0 to 1.0 (set 1.0 to always add ♡, !, or ~)
@@ -707,12 +711,13 @@ Runtime.SpawnFarming(function()
 end)
 
 -- ========================================================================
--- 🏷️ AUTO RP NAME (RP NAME ONLY - NO DRESS UP / NO DONE BUTTON)
+-- 🏷️ AUTO RP NAME + RH PROFILE PICTURE (NO DRESS UP / NO OUTFIT CHANGES)
 -- ========================================================================
 -- Startup-only behavior:
---   • Skip if a custom RP name already exists.
+--   • Skip if a custom RP name already exists (unless SkipPFPWhenRPNameExists = false).
 --   • Otherwise set a randomized RP name via HUD.Frame.Top.RPName with
---     ♡, !, and ~ variations only.
+--     ♡, !, and ~ variations and apply a random RH profile picture via
+--     ReplicatedStorage.UpdateProfilePicture.
 do
 local AUTO_RP_NAMES = {
     "Hannah","Maya","Claire","Sophie","Tessa","Naomi","Grace","Zoe",
@@ -730,6 +735,15 @@ local AUTO_RP_NAMES = {
     "Callie","Dalia","Ember","Flora","Greta","Heidi","Iris","Juno",
     "Keira","Lana","Maren","Nola","Orla","Piper","Rowan","Sage",
     "Tatum","Vivi","Winter","Yvette","Zuri","Anika","Camila","Dina"
+}
+
+local AUTO_RP_PFPS = {
+    "rbxassetid://115029257457567",
+    "rbxassetid://86188928793281",
+    "rbxassetid://111250835392849",
+    "rbxassetid://18405562420",
+    "rbxassetid://7941712637",
+    "rbxassetid://8578542461"
 }
 
 local AUTO_RP_RNG = Random.new(
@@ -773,8 +787,34 @@ local function autoRPNameWait(duration)
     end
 end
 
+local function applyAutoProfilePicture()
+    if not Config.AutoRPName.ProfilePictureEnabled then return end
+    if #AUTO_RP_PFPS == 0 then return end
+
+    autoRPNameWait(Config.AutoRPName.ProfilePictureDelay or 1.0)
+
+    while _G.Campus4Runtime.CaptchaActive or captchaVisible() do
+        task.wait(Config.AutoRPName.PollRate)
+    end
+
+    local pfpRemote = ReplicatedStorage:FindFirstChild("UpdateProfilePicture")
+        or ReplicatedStorage:WaitForChild("UpdateProfilePicture", Config.AutoRPName.UiTimeout)
+
+    if pfpRemote and pfpRemote:IsA("RemoteEvent") then
+        local pfp = AUTO_RP_PFPS[AUTO_RP_RNG:NextInteger(1, #AUTO_RP_PFPS)]
+        pcall(function()
+            pfpRemote:FireServer(pfp)
+        end)
+        Logger.Debug("🖼️ [AutoRPName] Profile picture -> " .. tostring(pfp))
+    else
+        Logger.Warn("⚠️ [AutoRPName] UpdateProfilePicture RemoteEvent was not found.")
+    end
+end
+
 local function runAutoRPName()
-    if not Config.AutoRPName.Enabled then return end
+    if not Config.AutoRPName.Enabled and not Config.AutoRPName.ProfilePictureEnabled then
+        return
+    end
 
     autoRPNameWait(Config.AutoRPName.StartDelay)
 
@@ -785,6 +825,9 @@ local function runAutoRPName()
     local rpNameBox = Utils.deepWait(PlayerGui, Config.AutoRPName.UiTimeout, "HUD", "Frame", "Top", "RPName")
     if not rpNameBox then
         Logger.Warn("⚠️ [AutoRPName] HUD.Frame.Top.RPName was not found.")
+        if Config.AutoRPName.ProfilePictureEnabled and not Config.AutoRPName.SkipPFPWhenRPNameExists then
+            applyAutoProfilePicture()
+        end
         return
     end
 
@@ -793,32 +836,41 @@ local function runAutoRPName()
     local displayName = tostring(LocalPlayer.DisplayName or "")
     local lowered = string.lower(currentText)
 
-    -- Leave accounts that already have a custom RP name untouched.
-    if currentText ~= ""
+    local hasCustomRPName = currentText ~= ""
         and lowered ~= string.lower(username)
         and lowered ~= string.lower(displayName)
-    then
-        Logger.Debug("🏷️ [AutoRPName] Existing custom RP name detected; skipped.")
+
+    if hasCustomRPName then
+        Logger.Debug("🏷️ [AutoRPName] Existing custom RP name detected; RP name skipped.")
+        if Config.AutoRPName.ProfilePictureEnabled and not Config.AutoRPName.SkipPFPWhenRPNameExists then
+            applyAutoProfilePicture()
+        end
         return
     end
 
-    local randomName = pickAutoRPName()
+    -- 1) RP NAME
+    if Config.AutoRPName.Enabled then
+        local randomName = pickAutoRPName()
 
-    if rpNameBox:IsA("TextBox") then
-        pcall(function()
-            rpNameBox:CaptureFocus()
-            task.wait(0.05)
-            rpNameBox.Text = randomName
-            task.wait(0.05)
-            rpNameBox:ReleaseFocus(true)
-        end)
-    else
-        pcall(function()
-            rpNameBox.Text = randomName
-        end)
+        if rpNameBox:IsA("TextBox") then
+            pcall(function()
+                rpNameBox:CaptureFocus()
+                task.wait(0.05)
+                rpNameBox.Text = randomName
+                task.wait(0.05)
+                rpNameBox:ReleaseFocus(true)
+            end)
+        else
+            pcall(function()
+                rpNameBox.Text = randomName
+            end)
+        end
+
+        Logger.Debug("🏷️ [AutoRPName] RP name -> " .. tostring(randomName))
     end
 
-    Logger.Debug("🏷️ [AutoRPName] RP name -> " .. tostring(randomName))
+    -- 2) PROFILE PICTURE
+    applyAutoProfilePicture()
 end
 
 Runtime.SpawnFarming(function()
