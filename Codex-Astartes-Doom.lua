@@ -33,7 +33,7 @@ if _G.Campus4MassInstanceMode == nil then
     _G.Campus4MassInstanceMode = true
 end
 if _G.Campus4MassInstanceFPS == nil then
-    _G.Campus4MassInstanceFPS = 12
+    _G.Campus4MassInstanceFPS = 10
 end
 if _G.Campus4Disable3DRendering == nil then
     _G.Campus4Disable3DRendering = true
@@ -216,9 +216,13 @@ local Config = { Debug = false, -- true = show detailed class diagnostics
         TradeCheckTimeout = 3.00,
         TradeCheckPollRate = 0.10,
 
-        -- Trade-profile checks only run in servers with MORE than 4 players.
-        -- This means at least 5 total players including the local account.
-        MinPlayersForTradeCheck = 5,
+        -- General trade status checks run in servers with at least 3 players
+        -- (including the local account).
+        MinPlayersForTradeCheck = 3,
+
+        -- Trade-ban confirmation still requires checking 5 distinct Lv75+ users
+        -- with missing/hidden Trade buttons before marking BANNED.
+        TradeBanRequiredUsers = 5,
 
         -- Only a target whose direct ProfilePreview.Level confirms Lv75+
         -- can be used to judge whether ProfilePreview.Trade is missing.
@@ -6934,7 +6938,8 @@ local Monitor = {
     NextTradeCheckAt = 0,
     LastTradeTargetLevel = nil,
     TradeBanStrikes = 0,
-    TradeBanMaxStrikes = 5,
+    TradeBanMaxStrikes = math.max(1, math.floor(tonumber(Config.AccountMonitor.TradeBanRequiredUsers) or 5)),
+    TradeBanMissingUsers = {},
     TradeAccountBanned = false,
     TradeStatus = "Loading...",
     TradeStatusKind = "unknown"
@@ -7397,13 +7402,34 @@ local function closeDirectProfile(profilePreview)
     end
 end
 
-local function enoughPlayersForTradeCheck()
-    local required = math.max(
-        5,
-        tonumber(Config.AccountMonitor.MinPlayersForTradeCheck) or 5
+local function getMinPlayersForTradeCheck()
+    return math.max(
+        2,
+        math.floor(tonumber(Config.AccountMonitor.MinPlayersForTradeCheck) or 3)
     )
+end
 
-    return #Players:GetPlayers() >= required
+local function getTradeBanRequiredUsers()
+    return math.max(
+        1,
+        math.floor(
+            tonumber(Config.AccountMonitor.TradeBanRequiredUsers)
+                or Monitor.TradeBanMaxStrikes
+                or 5
+        )
+    )
+end
+
+local function countMissingTradeUsers()
+    local total = 0
+    for _ in pairs(Monitor.TradeBanMissingUsers) do
+        total += 1
+    end
+    return total
+end
+
+local function enoughPlayersForTradeCheck()
+    return #Players:GetPlayers() >= getMinPlayersForTradeCheck()
 end
 
 local function getProfileTargets()
@@ -7427,16 +7453,17 @@ local function getRequiredProfileScanCount()
         tonumber(Config.AccountMonitor.MaxProfileTargets) or 0
 
     if configured <= 0 then
-        -- Match the friend's behavior: keep scanning the available roster
-        -- until we either find a visible Trade button or reach 5 qualified
-        -- missing-Trade observations.
-        return #Players:GetPlayers()
+        -- Scan each currently available target in the server until we either
+        -- find a visible Trade button (Unlocked) or confirm 5 distinct Lv75+
+        -- users with missing Trade buttons (BANNED).
+        return math.max(1, #Players:GetPlayers() - 1)
     end
 
     return math.max(1, math.floor(configured))
 end
 
 local function resetTradeBanEvidence()
+    table.clear(Monitor.TradeBanMissingUsers)
     Monitor.TradeBanStrikes = 0
     Monitor.TradeAccountBanned = false
     Monitor.TradeCheckedForLevel75 = false
@@ -7447,11 +7474,33 @@ local function setWaitingForPlayerCount()
         return
     end
 
-    setTradeStatus("Waiting for 5+ Players", "unknown")
+    local required = getMinPlayersForTradeCheck()
+    local banRequired = getTradeBanRequiredUsers()
+    local strikes = countMissingTradeUsers()
+    Monitor.TradeBanStrikes = strikes
+
+    if strikes > 0 then
+        setTradeStatus(
+            "Checking... "
+                .. tostring(strikes)
+                .. "/"
+                .. tostring(banRequired)
+                .. " (Wait "
+                .. tostring(required)
+                .. "+)",
+            "checking"
+        )
+    else
+        setTradeStatus(
+            "Waiting for " .. tostring(required) .. "+ Players",
+            "unknown"
+        )
+    end
+
     Monitor.TradeCheckedForLevel75 = false
 
     -- Do not retry from the 1-second overlay refresh while the server is
-    -- too small. PlayerAdded wakes it immediately once the server reaches 5.
+    -- too small. PlayerAdded wakes it once enough players are present.
     Monitor.NextTradeCheckAt = math.huge
 end
 
@@ -7484,8 +7533,22 @@ local function checkTradeIconStatus()
         return
     end
 
+    local requiredBanUsers = getTradeBanRequiredUsers()
+    Monitor.TradeBanMaxStrikes = requiredBanUsers
+
     Monitor.TradeChecking = true
-    setTradeStatus("Scanning...", "checking")
+    local existingStrikes = countMissingTradeUsers()
+    if existingStrikes > 0 then
+        setTradeStatus(
+            "Checking... "
+                .. tostring(existingStrikes)
+                .. "/"
+                .. tostring(requiredBanUsers),
+            "checking"
+        )
+    else
+        setTradeStatus("Scanning...", "checking")
+    end
 
     Runtime.Spawn(function()
         while ClassController.ActiveModule
@@ -7507,17 +7570,13 @@ local function checkTradeIconStatus()
         end
 
         _G.Campus4Runtime.ProfileScanActive = true
-        local ignoredPlayers = {}
-        local qualifiedMissingCount = 0
+        local scannedThisPass = {}
         local scanCount = getRequiredProfileScanCount()
         local scanned = 0
-
-        -- Start each fresh scan with clean evidence unless this account has
-        -- already reached the friend's five-strike terminal state.
-        resetTradeBanEvidence()
+        local sawAnyTarget = false
 
         while scanned < scanCount
-            and qualifiedMissingCount < Monitor.TradeBanMaxStrikes
+            and countMissingTradeUsers() < requiredBanUsers
             and not Monitor.TradeAccountBanned
         do
             if not enoughPlayersForTradeCheck() then
@@ -7526,32 +7585,25 @@ local function checkTradeIconStatus()
                 return
             end
 
+            -- Prioritize players we have not already recorded as missing Trade
+            -- so small servers never double-count the same user toward 5.
             local targetPlayer = nil
 
             for _, player in ipairs(getProfileTargets()) do
-                if not ignoredPlayers[player] then
+                if not scannedThisPass[player]
+                    and not Monitor.TradeBanMissingUsers[player.UserId]
+                then
                     targetPlayer = player
                     break
                 end
             end
 
             if not targetPlayer then
-                -- Match the friend's recovery behavior by restarting the
-                -- candidate set after the roster has been exhausted.
-                if next(ignoredPlayers) ~= nil then
-                    ignoredPlayers = {}
-                    scanned = 0
-                    continue
-                end
-
-                setTradeStatus("No Players Found", "checking")
-                Monitor.TradeChecking = false; _G.Campus4Runtime.ProfileScanActive = false
-                Monitor.NextTradeCheckAt =
-                    os.clock() + Config.AccountMonitor.TradeRetryDelay
-                return
+                break
             end
 
-            ignoredPlayers[targetPlayer] = true
+            sawAnyTarget = true
+            scannedThisPass[targetPlayer] = true
             scanned += 1
 
             local stalePreview = getDirectProfilePreview()
@@ -7611,8 +7663,8 @@ local function checkTradeIconStatus()
 
             Monitor.LastTradeTargetLevel = targetLevel
 
-            -- Same important condition as friend's script:
-            -- ONLY Lv75+ targets can produce a missing-Trade strike.
+            -- General trade check: any visible Trade button confirms Unlocked
+            -- immediately (works even in 3-player servers).
             if tradeBtn
                 and tradeBtn:IsA("GuiObject")
                 and tradeBtn.Visible
@@ -7628,11 +7680,14 @@ local function checkTradeIconStatus()
                 return
             end
 
+            -- Trade-ban confirmation requires 5 distinct Lv75+ users with a
+            -- missing/hidden Trade button.
             if targetLevel >= 75 then
-                qualifiedMissingCount += 1
-                Monitor.TradeBanStrikes = qualifiedMissingCount
+                Monitor.TradeBanMissingUsers[targetPlayer.UserId] = true
+                local strikes = countMissingTradeUsers()
+                Monitor.TradeBanStrikes = strikes
 
-                if qualifiedMissingCount >= Monitor.TradeBanMaxStrikes then
+                if strikes >= requiredBanUsers then
                     Monitor.TradeAccountBanned = true
                     Monitor.TradeCheckedForLevel75 = true
                     Monitor.TradeChecking = false; _G.Campus4Runtime.ProfileScanActive = false
@@ -7641,6 +7696,14 @@ local function checkTradeIconStatus()
                     closeDirectProfile(profilePreview)
                     setTradeStatus("BANNED", "locked")
                     return
+                else
+                    setTradeStatus(
+                        "Checking... "
+                            .. tostring(strikes)
+                            .. "/"
+                            .. tostring(requiredBanUsers),
+                        "checking"
+                    )
                 end
             end
 
@@ -7648,17 +7711,26 @@ local function checkTradeIconStatus()
             task.wait(0.10)
         end
 
-        -- We did not reach five qualifying Lv75+ misses and did not find a
-        -- visible Trade button. Keep the status neutral and retry later.
+        -- We have not yet verified 5 distinct Lv75+ users without Trade, and
+        -- did not find a visible Trade button. Keep partial distinct-user
+        -- evidence and wake automatically when new players join.
         if not Monitor.TradeAccountBanned then
-            if qualifiedMissingCount > 0 then
+            local strikes = countMissingTradeUsers()
+            Monitor.TradeBanStrikes = strikes
+
+            if strikes > 0 then
                 setTradeStatus(
                     "Checking... "
-                        .. tostring(qualifiedMissingCount)
+                        .. tostring(strikes)
                         .. "/"
-                        .. tostring(Monitor.TradeBanMaxStrikes),
+                        .. tostring(requiredBanUsers)
+                        .. " (Need "
+                        .. tostring(requiredBanUsers)
+                        .. " Users)",
                     "checking"
                 )
+            elseif not sawAnyTarget and #getProfileTargets() == 0 then
+                setTradeStatus("No Players Found", "checking")
             else
                 setTradeStatus("No Lv75+ Targets Found", "unknown")
             end
@@ -7826,16 +7898,40 @@ if Config.AccountMonitor.Enabled then
         end
     end)
 
-    Runtime.Connect(Players.PlayerAdded, function()
+    Runtime.Connect(Players.PlayerAdded, function(newPlayer)
         if (Monitor.LastLevel or 0) >= 75
             and not Monitor.TradeAccountBanned
             and not Monitor.TradeCheckedForLevel75
             and enoughPlayersForTradeCheck()
         then
-            -- A new player may be the first one that brings the server to
-            -- 5 total players, or may be a new eligible Lv75+ target.
-            Monitor.NextTradeCheckAt = 0
-            task.defer(checkTradeIconStatus)
+            -- Wait briefly for the newcomer's character to spawn so
+            -- getProfileTargets() can scan them immediately (both for 3+
+            -- general checks and for reaching 5 distinct users on ban checks).
+            Runtime.Spawn(function()
+                if newPlayer and newPlayer ~= LocalPlayer and not newPlayer.Character then
+                    local started = os.clock()
+                    while newPlayer.Parent == Players
+                        and not newPlayer.Character
+                        and os.clock() - started < 5.0
+                    do
+                        task.wait(0.25)
+                    end
+                end
+                if newPlayer and newPlayer.Character
+                    and not newPlayer.Character:FindFirstChild("HumanoidRootPart")
+                then
+                    newPlayer.Character:WaitForChild("HumanoidRootPart", 3.0)
+                end
+
+                if (Monitor.LastLevel or 0) >= 75
+                    and not Monitor.TradeAccountBanned
+                    and not Monitor.TradeCheckedForLevel75
+                    and enoughPlayersForTradeCheck()
+                then
+                    Monitor.NextTradeCheckAt = 0
+                    checkTradeIconStatus()
+                end
+            end)
         end
     end)
 
@@ -7850,13 +7946,7 @@ if Config.AccountMonitor.Enabled then
         -- PlayerRemoving fires before the player disappears from GetPlayers,
         -- so predict the count after removal.
         local countAfterRemoval = #Players:GetPlayers() - 1
-        local required =
-            math.max(
-                5,
-                tonumber(Config.AccountMonitor.MinPlayersForTradeCheck) or 5
-            )
-
-        if countAfterRemoval < required then
+        if countAfterRemoval < getMinPlayersForTradeCheck() then
             setWaitingForPlayerCount()
         end
     end)
