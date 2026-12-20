@@ -1,6 +1,6 @@
 -- ========================================================================
 -- 🎓 CAMPUS 4 CLASS AUTOMATION FRAMEWORK (V78 + BATON SWIM + FRIEND TRADE STATUS LOGIC)
--- Includes: 🌙 Nightly Locker + Tidy | 🏷️ Auto RP Name + PFP | ✅ Swim Locker Checkmark | 🍳 Breakfast | 🏀 Basketball | 🔭 Star Gazing | 🧚 Fairy Flight | 💻 Computer | 🏊 Swim Spinner | 🏊 Baton Swim | 🧪 Potionology | 🏹 Archery | 🛒 Shopping | 📚 Homework | 📖 Study Hall | 📝 English | 🤖 API Captcha
+-- Includes: 🌙 Nightly Locker + Tidy | 🏷️ Auto RP Name + PFP | 👗 Auto Outfit | ✅ Swim Locker Checkmark | 🍳 Breakfast | 🏀 Basketball | 🔭 Star Gazing | 🧚 Fairy Flight | 💻 Computer | 🏊 Swim Spinner | 🏊 Baton Swim | 🧪 Potionology | 🏹 Archery | 🛒 Shopping | 📚 Homework | 📖 Study Hall | 📝 English | 🤖 API Captcha
 
 -- ========================================================================
 if not game:IsLoaded() then game.Loaded:Wait() end
@@ -33,7 +33,7 @@ if _G.Campus4MassInstanceMode == nil then
     _G.Campus4MassInstanceMode = true
 end
 if _G.Campus4MassInstanceFPS == nil then
-    _G.Campus4MassInstanceFPS = 8
+    _G.Campus4MassInstanceFPS = 12
 end
 if _G.Campus4Disable3DRendering == nil then
     _G.Campus4Disable3DRendering = true
@@ -90,6 +90,7 @@ if _G.AutoEnableBreakfast == nil then _G.AutoEnableBreakfast = true end
 if _G.AutoStockCrystalIce == nil then _G.AutoStockCrystalIce = false end
 if _G.AutoEnableAutoRPName == nil then _G.AutoEnableAutoRPName = true end
 if _G.AutoEnableAutoPFP == nil then _G.AutoEnableAutoPFP = true end
+if _G.AutoEnableAutoOutfit == nil then _G.AutoEnableAutoOutfit = true end
 if _G.AutoCloseSwimLockerDressUp == nil then _G.AutoCloseSwimLockerDressUp = true end
 if _G.AutoEnableStudyHall == nil then _G.AutoEnableStudyHall = true end
 if _G.AutoEnableSwimSpinner == nil then _G.AutoEnableSwimSpinner = true end
@@ -162,6 +163,10 @@ local Config = { Debug = false, -- true = show detailed class diagnostics
         -- not to the center of the rotating bar.
         TriggerDistance = 6.0, ClearDistance = 8.0, MaxVerticalGap = 6.5, JumpCooldown = 0.65, MinTouchOff = 0.55, MaxTouchOff = 1.60, PollRate = 0.02 }, BatonSwim = {
         Enabled = _G.AutoEnableBatonSwim,
+        GrabDelayMin = 30.0,                  -- Sleep at least 30s after Grab! appears before TPing to take the baton
+        GrabDelayMax = 35.0,                  -- Slight per-account jitter so accounts do not all grab on the exact same tick
+        ReturnDelayMin = 0.0,                 -- Optional sleep before returning the baton (0 = return normally after Grab)
+        ReturnDelayMax = 0.0,
         TpOffset = Vector3.new(0, 2, 0),      -- Lift slightly above Main so the avatar does not get stuck
         SettleWait = 0.12,                    -- Delay after TP before firing the prompt
         PostFireWait = 0.25,                  -- Delay after firing before scanning again
@@ -201,6 +206,15 @@ local Config = { Debug = false, -- true = show detailed class diagnostics
         UiTimeout = 8.0,
         PollRate = 0.10,
         DecorationChance = 0.75 -- 0.0 to 1.0 (set 1.0 to always add ♡, !, or ~)
+    }, AutoOutfit = {
+        Enabled = _G.AutoEnableAutoOutfit,
+        SkipWhenRPNameExists = true, -- Matches original guard: skip dressing accounts that already have a custom RP name
+        SwarmPort = _G.SwarmPort or 18765, -- Notifies shadow_swarm_batch.py to shrink window back to 188x188 when dress-up finishes/skips
+        StepDelay = 1.5,
+        UiTimeout = 8.0,
+        DoneAttempts = 5,
+        DoneCloseTimeout = 1.25,
+        PollRate = 0.10
     }, SwimLockerCheckmark = {
         Enabled = _G.AutoCloseSwimLockerDressUp,
         -- false = closes CharacterCreation checkmark even if it stayed open into Evening at Royale High.
@@ -299,7 +313,9 @@ _G.Campus4Runtime = {
     -- Weak keys mean completed task threads are not retained until the next
     -- reinjection. Running tasks remain alive through Roblox's scheduler.
     Threads = setmetatable({}, { __mode = "k" }),
-    CaptchaActive = false
+    CaptchaActive = false,
+    AutoOutfitDressing = false,
+    AutoOutfitDone = false
 }
 
 local Runtime = {}
@@ -715,7 +731,7 @@ Runtime.SpawnFarming(function()
 end)
 
 -- ========================================================================
--- 🏷️ AUTO RP NAME + RH PROFILE PICTURE (NO DRESS UP / NO OUTFIT CHANGES)
+-- 🏷️ AUTO RP NAME + RH PROFILE PICTURE + 👗 AUTO OUTFIT (DYNAMIC DRESS UP)
 -- ========================================================================
 -- Startup-only behavior:
 --   • Skip if a custom RP name already exists (unless SkipPFPWhenRPNameExists = false).
@@ -815,8 +831,502 @@ local function applyAutoProfilePicture()
     end
 end
 
+local IGNORED_DRESSUP_NAMES = {
+    template = true,
+    placeholder = true,
+    spacer = true,
+    divider = true,
+    loading = true
+}
+
+local AUTO_OUTFIT_RNG = Random.new(
+    math.floor(os.clock() * 100000) + (tonumber(LocalPlayer.UserId) or 0) + 1337
+)
+
+local AUTO_OUTFIT_CLOSING_DONE = false
+
+local function autoOutfitWait(duration)
+    local remaining = math.max(0, tonumber(duration) or 0)
+
+    while remaining > 0 do
+        while _G.Campus4Runtime.CaptchaActive or captchaVisible() do
+            task.wait(Config.AutoOutfit.PollRate)
+        end
+
+        local slice = math.min(remaining, 0.10)
+        task.wait(slice)
+        remaining -= slice
+    end
+end
+
+local function autoOutfitGuiInset()
+    local ok, inset = pcall(function()
+        return GuiService:GetGuiInset()
+    end)
+    return ok and inset or Vector2.new(0, 0)
+end
+
+local function autoOutfitTarget(element)
+    if not element then return nil end
+    if element:IsA("GuiButton") then return element end
+    return element:FindFirstChildWhichIsA("GuiButton", true) or element
+end
+
+local function autoOutfitVimClick(element)
+    local target = autoOutfitTarget(element)
+
+    if not target
+        or not target:IsA("GuiObject")
+        or target.AbsoluteSize.X <= 0
+        or target.AbsoluteSize.Y <= 0
+    then
+        return false
+    end
+
+    return pcall(function()
+        local position = target.AbsolutePosition
+        local size = target.AbsoluteSize
+        local inset = autoOutfitGuiInset()
+        local x = position.X + size.X / 2
+        local y = position.Y + size.Y / 2 + inset.Y
+
+        VirtualInputManager:SendMouseMoveEvent(x, y, game)
+        task.wait(0.05)
+        VirtualInputManager:SendMouseButtonEvent(x, y, 0, true, game, 1)
+        task.wait(0.05)
+        VirtualInputManager:SendMouseButtonEvent(x, y, 0, false, game, 1)
+    end)
+end
+
+local function autoOutfitHybridClick(element)
+    local target = autoOutfitTarget(element)
+    if not target then return false end
+
+    local fired = false
+
+    if type(firesignal) == "function" then
+        local signals = {"MouseButton1Click","Activated","MouseButton1Down","MouseButton1Up"}
+
+        for _, signalName in ipairs(signals) do
+            local ok = pcall(function()
+                local signal = target[signalName]
+                if signal then firesignal(signal) end
+            end)
+
+            fired = fired or ok
+        end
+    end
+
+    if type(getconnections) == "function" then
+        local events = {"MouseButton1Click","Activated","MouseButton1Down","InputBegan"}
+
+        for _, eventName in ipairs(events) do
+            pcall(function()
+                local signal = target[eventName]
+                if not signal then return end
+
+                for _, connection in ipairs(getconnections(signal)) do
+                    if eventName == "InputBegan" then
+                        connection:Fire({
+                            UserInputType = Enum.UserInputType.MouseButton1,
+                            UserInputState = Enum.UserInputState.Begin
+                        })
+                        connection:Fire({
+                            UserInputType = Enum.UserInputType.Touch,
+                            UserInputState = Enum.UserInputState.Begin
+                        })
+                    else
+                        connection:Fire()
+                    end
+                    fired = true
+                end
+            end)
+        end
+    end
+
+    local vimOk = autoOutfitVimClick(target)
+    return fired or vimOk
+end
+
+local function autoOutfitPath(parent, ...)
+    return Utils.deepWait(parent, Config.AutoOutfit.UiTimeout, ...)
+end
+
+local function getAutoOutfitDoneRefs()
+    local characterCreation = PlayerGui:FindFirstChild("CharacterCreation")
+    local main = characterCreation and characterCreation:FindFirstChild("Main")
+    local firstSelection = main and main:FindFirstChild("FirstSelection")
+    local doneButton = firstSelection and firstSelection:FindFirstChild("Done")
+    return characterCreation, main, doneButton
+end
+
+local function autoOutfitApplyDoneMoveOut()
+    local characterCreation, main = getAutoOutfitDoneRefs()
+    if not characterCreation then return false end
+    if characterCreation.Enabled == false then return true end
+
+    local colorsGui = PlayerGui:FindFirstChild("ColorsGui")
+    local colorOptions = colorsGui and colorsGui:FindFirstChild("ColorOptions")
+    local moduleScript = colorOptions and colorOptions:FindFirstChild("ColorOptionsModule")
+
+    if moduleScript and moduleScript:IsA("ModuleScript") then
+        pcall(function()
+            local colorModule = require(moduleScript)
+            if colorModule and type(colorModule.ApplyColorsForCantRemove) == "function" then
+                colorModule:ApplyColorsForCantRemove()
+            end
+        end)
+    end
+
+    if main then
+        local magic = main:FindFirstChild("Magic")
+        if magic and magic:IsA("Sound") then
+            pcall(function()
+                magic:Play()
+            end)
+        end
+    end
+
+    characterCreation.Enabled = false
+
+    local hud = PlayerGui:FindFirstChild("HUD")
+    local cameraEvent = hud and hud:FindFirstChild("CharacterCustomizationCamera")
+
+    if cameraEvent then
+        pcall(function()
+            if cameraEvent:IsA("BindableEvent") then
+                cameraEvent:Fire(false)
+            elseif cameraEvent:IsA("RemoteEvent") then
+                cameraEvent:FireServer(false)
+            end
+        end)
+    end
+
+    local network = ReplicatedStorage:FindFirstChild("Network")
+    local functions = network and network:FindFirstChild("Functions")
+    local gui = functions and functions:FindFirstChild("Gui")
+    local rpName = gui and gui:FindFirstChild("RPName")
+    local recolor = rpName and rpName:FindFirstChild("Recolor")
+    local refreshMatching = recolor and recolor:FindFirstChild("RefreshMatching")
+
+    if refreshMatching and refreshMatching:IsA("RemoteEvent") then
+        pcall(function()
+            refreshMatching:FireServer()
+        end)
+    end
+
+    return characterCreation.Enabled == false
+end
+
+local function autoOutfitCloseDone()
+    if AUTO_OUTFIT_CLOSING_DONE then return false end
+
+    local characterCreation, _, doneButton = getAutoOutfitDoneRefs()
+    if not characterCreation then return false end
+    if characterCreation.Enabled == false then return true end
+
+    AUTO_OUTFIT_CLOSING_DONE = true
+
+    local closed = autoOutfitApplyDoneMoveOut()
+
+    if not closed and doneButton then
+        if type(firesignal) == "function" then
+            pcall(function()
+                firesignal(doneButton.MouseButton1Down)
+            end)
+            task.wait(0.05)
+        end
+
+        if characterCreation.Enabled then
+            autoOutfitVimClick(doneButton)
+        end
+    end
+
+    local started = os.clock()
+    while characterCreation.Parent
+        and characterCreation.Enabled
+        and os.clock() - started < Config.AutoOutfit.DoneCloseTimeout
+    do
+        task.wait(0.05)
+    end
+
+    closed = characterCreation.Enabled == false
+    AUTO_OUTFIT_CLOSING_DONE = false
+    return closed
+end
+
+local function resolveDressUpButton(child, preferredButtonName)
+    if preferredButtonName then
+        local explicit = child:FindFirstChild(preferredButtonName)
+        if explicit and explicit:IsA("GuiButton") and explicit.Visible then
+            return explicit
+        end
+    end
+
+    if child:IsA("GuiButton") then
+        return child
+    end
+
+    local named = child:FindFirstChild("Button")
+    if named and named:IsA("GuiButton") and named.Visible then
+        return named
+    end
+
+    local bestButton, bestArea = nil, -1
+    for _, desc in ipairs(child:GetDescendants()) do
+        if desc:IsA("GuiButton") and desc.Visible then
+            local lower = string.lower(desc.Name)
+            if not string.find(lower, "fav", 1, true)
+                and not string.find(lower, "heart", 1, true)
+            then
+                local area = desc.AbsoluteSize.X * desc.AbsoluteSize.Y
+                if area > bestArea then
+                    bestButton = desc
+                    bestArea = area
+                end
+            end
+        end
+    end
+
+    return bestButton
+end
+
+local function getDynamicDressUpEntries(container, preferredButtonName)
+    local entries = {}
+    if not container then return entries end
+
+    for _, child in ipairs(container:GetChildren()) do
+        if child:IsA("GuiObject")
+            and child.Visible
+            and not IGNORED_DRESSUP_NAMES[string.lower(child.Name)]
+        then
+            local button = resolveDressUpButton(child, preferredButtonName)
+            if button and button.Visible
+                and button.AbsoluteSize.X > 0
+                and button.AbsoluteSize.Y > 0
+            then
+                table.insert(entries, {
+                    Name = child.Name,
+                    Entry = child,
+                    Button = button
+                })
+            end
+        end
+    end
+
+    return entries
+end
+
+local function pickDynamicDressUpEntry(container, preferredButtonName)
+    if not container then return nil end
+
+    local started = os.clock()
+    local entries = getDynamicDressUpEntries(container, preferredButtonName)
+
+    while #entries == 0 and os.clock() - started < Config.AutoOutfit.UiTimeout do
+        autoOutfitWait(Config.AutoOutfit.PollRate)
+        entries = getDynamicDressUpEntries(container, preferredButtonName)
+    end
+
+    if #entries == 0 then return nil end
+
+    autoOutfitWait(0.15)
+    entries = getDynamicDressUpEntries(container, preferredButtonName)
+    if #entries == 0 then return nil end
+
+    return entries[AUTO_OUTFIT_RNG:NextInteger(1, #entries)]
+end
+
+local function scrollDressUpEntryIntoView(container, entry)
+    if not container or not entry then return end
+
+    local scroller = container:IsA("ScrollingFrame")
+        and container
+        or container:FindFirstAncestorWhichIsA("ScrollingFrame")
+
+    if not scroller then return end
+
+    pcall(function()
+        local relY = entry.AbsolutePosition.Y
+            - scroller.AbsolutePosition.Y
+            + scroller.CanvasPosition.Y
+        scroller.CanvasPosition = Vector2.new(
+            scroller.CanvasPosition.X,
+            math.max(0, relY - 20)
+        )
+    end)
+
+    autoOutfitWait(0.08)
+end
+
+local function equipDynamicDressUpItem(label, container, preferredButtonName)
+    local picked = pickDynamicDressUpEntry(container, preferredButtonName)
+    if not picked then
+        Logger.Debug("⚠️ [AutoOutfit] No clickable entries found for " .. tostring(label))
+        return false
+    end
+
+    scrollDressUpEntryIntoView(container, picked.Entry)
+    autoOutfitHybridClick(picked.Button)
+    Logger.Debug("👗 [AutoOutfit] " .. tostring(label) .. " -> " .. tostring(picked.Name))
+    return true
+end
+
+local function runAutoOutfitDressUp()
+    if not Config.AutoOutfit.Enabled then return end
+
+    while _G.Campus4Runtime.CaptchaActive or captchaVisible() do
+        task.wait(Config.AutoOutfit.PollRate)
+    end
+
+    local dressUpButton = autoOutfitPath(PlayerGui, "HUD", "Frame", "DressUp", "Button")
+    local mainUI = autoOutfitPath(PlayerGui, "CharacterCreation", "Main")
+
+    if not dressUpButton or not mainUI then
+        Logger.Warn("⚠️ [AutoOutfit] Dress Up / CharacterCreation UI was not ready.")
+        return
+    end
+
+    _G.Campus4Runtime.AutoOutfitDressing = true
+    local ok, err = pcall(function()
+        Logger.Debug("👗 [AutoOutfit] Opening Dress Up menu.")
+
+        autoOutfitVimClick(dressUpButton)
+        autoOutfitWait(1.5)
+
+        if not mainUI.Visible then
+            pcall(function()
+                mainUI.Visible = true
+                local first = mainUI:FindFirstChild("FirstSelection")
+                if first then first.Visible = true end
+            end)
+            autoOutfitWait(1.0)
+        end
+
+        local firstSelection = mainUI:FindFirstChild("FirstSelection")
+        local secondSelection = mainUI:FindFirstChild("SecondSelection")
+        local thirdSelection = mainUI:FindFirstChild("ThirdSelection")
+        local centralFrame = mainUI:FindFirstChild("CentralFrame")
+
+        if not firstSelection or not secondSelection or not thirdSelection or not centralFrame then
+            Logger.Warn("⚠️ [AutoOutfit] CharacterCreation menu structure changed.")
+            return
+        end
+
+        -- OUTFIT (dynamic from ClothesFrame.ClothesPage)
+        local outfitTab = firstSelection:FindFirstChild("Outfit")
+        autoOutfitVimClick(outfitTab)
+        autoOutfitWait(Config.AutoOutfit.StepDelay)
+
+        local clothesFrame = centralFrame:FindFirstChild("ClothesFrame")
+        local clothesPage = clothesFrame and clothesFrame:FindFirstChild("ClothesPage")
+        equipDynamicDressUpItem("Outfit", clothesPage)
+
+        autoOutfitWait(Config.AutoOutfit.StepDelay)
+
+        -- FACE (dynamic from MakeupFrame.FullFaceFrame.MakeupPage)
+        autoOutfitVimClick(firstSelection:FindFirstChild("Face"))
+        autoOutfitWait(Config.AutoOutfit.StepDelay)
+
+        local makeupFrame = centralFrame:FindFirstChild("MakeupFrame")
+        local fullFaceFrame = makeupFrame and makeupFrame:FindFirstChild("FullFaceFrame")
+        local makeupPage = fullFaceFrame and fullFaceFrame:FindFirstChild("MakeupPage")
+        equipDynamicDressUpItem("Face", makeupPage)
+
+        autoOutfitWait(Config.AutoOutfit.StepDelay)
+
+        -- BODY TYPE / ANIMATION / SKIN
+        autoOutfitVimClick(firstSelection:FindFirstChild("Body"))
+        autoOutfitWait(Config.AutoOutfit.StepDelay)
+
+        local bodySelection = secondSelection:FindFirstChild("Body")
+        if bodySelection then
+            autoOutfitVimClick(bodySelection:FindFirstChild("BodyTypes"))
+            autoOutfitWait(Config.AutoOutfit.StepDelay)
+
+            local bodyTypesFrame = centralFrame:FindFirstChild("BodyTypesFrame")
+            local bodyTypesPage = bodyTypesFrame and bodyTypesFrame:FindFirstChild("ClothesPage")
+            local womanBody = bodyTypesPage and bodyTypesPage:FindFirstChild("Woman")
+
+            if womanBody then
+                autoOutfitHybridClick(womanBody)
+            end
+
+            autoOutfitWait(Config.AutoOutfit.StepDelay)
+
+            autoOutfitVimClick(bodySelection:FindFirstChild("Animations"))
+            autoOutfitWait(Config.AutoOutfit.StepDelay)
+
+            local animations = thirdSelection:FindFirstChild("Animations")
+            local walkFrame = animations and animations:FindFirstChild("WalkFrame")
+            local walks = walkFrame and walkFrame:FindFirstChild("Walks")
+            local stylish = walks and walks:FindFirstChild("Stylish")
+            local stylishButton = stylish and stylish:FindFirstChild("Button")
+
+            if stylishButton then
+                autoOutfitHybridClick(stylishButton)
+            end
+
+            autoOutfitWait(Config.AutoOutfit.StepDelay)
+
+            autoOutfitVimClick(bodySelection:FindFirstChild("Skintone"))
+            autoOutfitWait(Config.AutoOutfit.StepDelay)
+
+            local skinColors = thirdSelection:FindFirstChild("Skin Colors")
+            local colors = skinColors and skinColors:FindFirstChild("Colors")
+            local color5 = colors and colors:FindFirstChild("5")
+
+            if color5 then
+                autoOutfitHybridClick(color5)
+            end
+
+            autoOutfitWait(Config.AutoOutfit.StepDelay)
+        end
+
+        -- HAIR (dynamic from HairFrame.Inner)
+        autoOutfitVimClick(firstSelection:FindFirstChild("Hairstyle"))
+        autoOutfitWait(Config.AutoOutfit.StepDelay)
+
+        local hairFrame = centralFrame:FindFirstChild("HairFrame")
+        local hairInner = hairFrame and hairFrame:FindFirstChild("Inner")
+        equipDynamicDressUpItem("Hair", hairInner, "Button")
+
+        autoOutfitWait(Config.AutoOutfit.StepDelay)
+
+        -- DONE
+        local attempts = 0
+        local characterCreation = PlayerGui:FindFirstChild("CharacterCreation")
+
+        while characterCreation
+            and characterCreation.Enabled
+            and attempts < Config.AutoOutfit.DoneAttempts
+        do
+            autoOutfitCloseDone()
+            attempts += 1
+
+            if characterCreation.Enabled then
+                autoOutfitWait(0.25)
+            end
+        end
+
+        if characterCreation and characterCreation.Enabled then
+            Logger.Warn("⚠️ [AutoOutfit] Dress Up menu stayed enabled after Done retries.")
+        else
+            Logger.Debug("✅ [AutoOutfit] Auto outfit complete.")
+        end
+    end)
+
+    _G.Campus4Runtime.AutoOutfitDressing = false
+    if not ok then
+        Logger.Warn("❌ [AutoOutfit] " .. tostring(err))
+    end
+end
+
 local function runAutoRPName()
-    if not Config.AutoRPName.Enabled and not Config.AutoRPName.ProfilePictureEnabled then
+    if not Config.AutoRPName.Enabled
+        and not Config.AutoRPName.ProfilePictureEnabled
+        and not Config.AutoOutfit.Enabled
+    then
         return
     end
 
@@ -831,6 +1341,9 @@ local function runAutoRPName()
         Logger.Warn("⚠️ [AutoRPName] HUD.Frame.Top.RPName was not found.")
         if Config.AutoRPName.ProfilePictureEnabled and not Config.AutoRPName.SkipPFPWhenRPNameExists then
             applyAutoProfilePicture()
+        end
+        if Config.AutoOutfit.Enabled and not Config.AutoOutfit.SkipWhenRPNameExists then
+            runAutoOutfitDressUp()
         end
         return
     end
@@ -848,6 +1361,9 @@ local function runAutoRPName()
         Logger.Debug("🏷️ [AutoRPName] Existing custom RP name detected; RP name skipped.")
         if Config.AutoRPName.ProfilePictureEnabled and not Config.AutoRPName.SkipPFPWhenRPNameExists then
             applyAutoProfilePicture()
+        end
+        if Config.AutoOutfit.Enabled and not Config.AutoOutfit.SkipWhenRPNameExists then
+            runAutoOutfitDressUp()
         end
         return
     end
@@ -875,6 +1391,44 @@ local function runAutoRPName()
 
     -- 2) PROFILE PICTURE
     applyAutoProfilePicture()
+
+    -- 3) AUTO OUTFIT (dynamic Dress Up only)
+    runAutoOutfitDressUp()
+end
+
+local function notifySwarmDressUpDone()
+    _G.Campus4Runtime.AutoOutfitDressing = false
+    _G.Campus4Runtime.AutoOutfitDone = true
+
+    local port = tonumber(_G.SwarmPort or Config.AutoOutfit.SwarmPort) or 18765
+    local uname = tostring(LocalPlayer.Name or "")
+    if uname == "" then return end
+
+    Runtime.Spawn(function()
+        local sentHttp = false
+        if makeHttpRequest then
+            local ok = pcall(function()
+                local res = makeHttpRequest({
+                    Url = "http://127.0.0.1:" .. tostring(port) .. "/diamonds",
+                    Method = "POST",
+                    Headers = { ["Content-Type"] = "application/json" },
+                    Body = HttpService:JSONEncode({
+                        username = uname,
+                        dressup_done = true
+                    })
+                })
+                if res and (res.StatusCode == 200 or res.Success) then
+                    sentHttp = true
+                end
+            end)
+            if not ok then sentHttp = false end
+        end
+
+        -- Fallback tag read by shadow_swarm_batch.py if HTTP is blocked
+        if not sentHttp then
+            print("[SWARM_DRESSUP_DONE] " .. uname)
+        end
+    end)
 end
 
 Runtime.SpawnFarming(function()
@@ -882,6 +1436,7 @@ Runtime.SpawnFarming(function()
     if not ok then
         Logger.Warn("❌ [AutoRPName] " .. tostring(err))
     end
+    notifySwarmDressUpDone()
 end)
 end
 
@@ -1094,6 +1649,7 @@ end
 local function clickDoneCheckmark()
     if not Config.SwimLockerCheckmark.Enabled then return false end
     if CheckmarkState.Closing then return false end
+    if _G.Campus4Runtime.AutoOutfitDressing then return false end
     if not matchesSwimLockerClass() then return false end
     if _G.Campus4Runtime.CaptchaActive or captchaVisible() then return false end
 
@@ -1117,7 +1673,7 @@ local function clickDoneCheckmark()
         local waitSec = minD + math.random() * math.max(0, maxD - minD)
         task.wait(waitSec)
 
-        if _G.Campus4Runtime.CaptchaActive or captchaVisible() then return end
+        if _G.Campus4Runtime.AutoOutfitDressing or _G.Campus4Runtime.CaptchaActive or captchaVisible() then return end
         characterCreation, main, doneButton = getDoneCheckmarkRefs()
         if not characterCreation or characterCreation.Enabled == false then
             closed = true
@@ -1178,6 +1734,7 @@ if Config.SwimLockerCheckmark.Enabled then
         local function queueCheckmarkClick()
             if characterCreation.Parent
                 and characterCreation.Enabled
+                and not _G.Campus4Runtime.AutoOutfitDressing
                 and matchesSwimLockerClass()
                 and not CheckmarkState.Closing
             then
@@ -1198,7 +1755,10 @@ if Config.SwimLockerCheckmark.Enabled then
 
         -- Low-frequency safety poll in case a property signal is missed
         while characterCreation.Parent do
-            if characterCreation.Enabled and matchesSwimLockerClass() then
+            if characterCreation.Enabled
+                and not _G.Campus4Runtime.AutoOutfitDressing
+                and matchesSwimLockerClass()
+            then
                 clickDoneCheckmark()
             end
             task.wait(Config.SwimLockerCheckmark.PollRate)
@@ -3195,7 +3755,8 @@ local BatonSwim = {
     State = {
         CachedMinigame = nil,
         NextRecursiveSearchAt = 0,
-        PromptGraceUntil = 0
+        PromptGraceUntil = 0,
+        DelayedPrompts = {}
     }
 }
 
@@ -3410,14 +3971,64 @@ function BatonSwim:CanStart()
     return self:CheckOverride()
 end
 
+local function rollBatonDelay(minSec, maxSec)
+    local lo = math.max(0, tonumber(minSec) or 0)
+    local hi = math.max(lo, tonumber(maxSec) or lo)
+    if hi <= lo then
+        return lo
+    end
+    return lo + math.random() * (hi - lo)
+end
+
+local function waitBeforeBatonAction(sessionId, prompt, label)
+    if not prompt or BatonSwim.State.DelayedPrompts[prompt] then
+        return true
+    end
+
+    local delay = 0
+    if label == "GRAB" then
+        delay = rollBatonDelay(Config.BatonSwim.GrabDelayMin, Config.BatonSwim.GrabDelayMax)
+    elseif label == "RETURN" then
+        delay = rollBatonDelay(Config.BatonSwim.ReturnDelayMin, Config.BatonSwim.ReturnDelayMax)
+    end
+
+    if delay <= 0 then
+        BatonSwim.State.DelayedPrompts[prompt] = true
+        return true
+    end
+
+    -- Keep session alive through the sleep even if fallback activation is used.
+    BatonSwim.State.PromptGraceUntil = math.max(
+        BatonSwim.State.PromptGraceUntil,
+        os.clock() + delay + Config.BatonSwim.PromptGraceSeconds
+    )
+
+    Logger.Debug(string.format(
+        "🏊 [BatonSwim] Waiting %.1fs before %s (%s)...",
+        delay,
+        tostring(label),
+        tostring(prompt.ObjectText)
+    ))
+
+    if not ClassController:Wait(sessionId, BatonSwim, delay) then
+        return false
+    end
+
+    BatonSwim.State.DelayedPrompts[prompt] = true
+    return prompt.Parent ~= nil and prompt.Enabled
+end
+
 function BatonSwim:Run(sessionId)
     Logger.Debug("🏊 [BatonSwim] Automation active.")
+    table.clear(self.State.DelayedPrompts)
 
     while ClassController:IsSessionActive(sessionId, self) do
         local targetMain, targetPrompt, label = findNextBatonAction(true)
 
         if targetMain and targetPrompt then
-            tpAndFireBatonPrompt(sessionId, targetMain, targetPrompt, label)
+            if waitBeforeBatonAction(sessionId, targetPrompt, label) then
+                tpAndFireBatonPrompt(sessionId, targetMain, targetPrompt, label)
+            end
         else
             if not ClassController:Wait(sessionId, self, Config.BatonSwim.PollInterval) then
                 break
@@ -3428,6 +4039,7 @@ end
 
 function BatonSwim:Stop()
     self.State.PromptGraceUntil = 0
+    table.clear(self.State.DelayedPrompts)
     if self.State.CachedMinigame and self.State.CachedMinigame.Parent == nil then
         self.State.CachedMinigame = nil
     end
