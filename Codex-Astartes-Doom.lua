@@ -98,6 +98,7 @@ if _G.AutoEnableBatonSwim == nil then _G.AutoEnableBatonSwim = true end
 if _G.AutoEnableEnglish == nil then _G.AutoEnableEnglish = true end
 if _G.AutoEnableSwimwearFashionShow == nil then _G.AutoEnableSwimwearFashionShow = true end
 if _G.AutoEnableAccountMonitor == nil then _G.AutoEnableAccountMonitor = true end
+if _G.AutoEnableServerPopMonitor == nil then _G.AutoEnableServerPopMonitor = true end
 if _G.AutoEnableNightLocker == nil then _G.AutoEnableNightLocker = true end
 local Config = { Debug = false, -- true = show detailed class diagnostics
     Basketball = { Enabled = _G.AutoEnableBasketball, Power = 37.0, ArcY = 1.5, Timeouts = { Acquisition = 2.0, Equip = 0.80, Teleport = 1.0, PromptReady = 0.75, Result = 2.50 }, Delays = { RequestRetry = 0.15, Cooldown = 0.35, Failure = 0.05, ReturnGrace = 1.50, FaceStabilize = 0.10 }, Tolerances = { Teleport = 1.5, Position = 2.0, FacingMax = 3.0, FacingCorrection = 0.5 }, MultiInstance = { Slots = 24, SlotSpacing = 0.08, GroupSize = 3, ShotGroupDuration = 1.20, LaneSpacing = 2.75, HoldSpacing = 3.5 } }, Potionology = { Enabled = _G.AutoEnablePotionologyClass, ClickDelay = 0.3, ChangeTimeout = 2.50, PollRate = 0.03 }, Archery = { Enabled = _G.AutoEnableArchery, Delays = { ShotCooldown = 0.42, TargetReuse = 0.52, BlockedRetry = 0.20, IdlePoll = 0.025 }, Timeouts = { Result = 1.40 }, Tolerances = { Endpoint = 6.0 } }, Shopping = { Enabled = _G.AutoEnableShopping, ClickDelay = 0.7, UpdateTimeout = 1.20, IdlePoll = 0.05 }, Computer = { Enabled = _G.AutoEnableComputer,
@@ -247,6 +248,11 @@ local Config = { Debug = false, -- true = show detailed class diagnostics
         MaxProfileTargets = 0,
         TradeProfileOpenWait = 2.40,
         TradeRetryDelay = 3600.00
+    }, ServerPopMonitor = {
+        Enabled = _G.AutoEnableServerPopMonitor,
+        SwarmPort = _G.SwarmPort or 18765,
+        HeartbeatInterval = 15.0,
+        MinEventGap = 1.0
     }, Controller = { MinPlayersToStart = 0, PlayerCountPollRate = 0.50, FallbackPollRate = 1.00, MouseReleaseTimeout = 0.40, WaitSlice = 0.04 } }
 
 -- In-game nightly window; real-time cash-out cooldown is handled by Tidy.
@@ -8637,6 +8643,107 @@ if Config.AccountMonitor.Enabled then
     end)
 end
 end -- scope: AccountMonitor
+
+-- ========================================================================
+-- 🌐 ACTIVE SERVER PLAYER COUNT TELEMETRY (PUBLIC LOW-POP HOP SUPPORT)
+-- ========================================================================
+-- Actively reports live server player count and game.JobId to
+-- shadow_swarm_batch.py on PlayerAdded, PlayerRemoving, and a 15s heartbeat
+-- so the launcher can hop PUBLIC accounts when count falls below 3.
+do
+if Config.ServerPopMonitor and Config.ServerPopMonitor.Enabled then
+    local lastSentCount = nil
+    local lastSentAt = 0
+    local pendingReport = false
+
+    local function pushServerPlayerCount(explicitCount, isHeartbeat)
+        local uname = tostring(LocalPlayer.Name or "")
+        if uname == "" then return end
+
+        local count = explicitCount
+        if count == nil then
+            count = #Players:GetPlayers()
+        end
+        count = math.max(0, math.floor(tonumber(count) or 0))
+
+        local now = os.clock()
+        if not isHeartbeat and lastSentCount == count and (now - lastSentAt) < 5.0 then
+            return
+        end
+
+        local countChanged = (lastSentCount ~= count)
+        lastSentCount = count
+        lastSentAt = now
+
+        local port = tonumber(_G.SwarmPort or Config.ServerPopMonitor.SwarmPort) or 18765
+        local jobId = tostring(game.JobId or "")
+
+        Runtime.Spawn(function()
+            local sentHttp = false
+            if makeHttpRequest then
+                local ok = pcall(function()
+                    local res = makeHttpRequest({
+                        Url = "http://127.0.0.1:" .. tostring(port) .. "/diamonds",
+                        Method = "POST",
+                        Headers = { ["Content-Type"] = "application/json" },
+                        Body = HttpService:JSONEncode({
+                            username = uname,
+                            server_players = count,
+                            job_id = jobId
+                        })
+                    })
+                    if res and (res.StatusCode == 200 or res.Success) then
+                        sentHttp = true
+                    end
+                end)
+                if not ok then sentHttp = false end
+            end
+
+            -- Fallback tag parsed by shadow_swarm_batch.py if HTTP is blocked
+            if not sentHttp and countChanged then
+                print("[SWARM_PLAYERS] " .. uname .. "|" .. tostring(count) .. "|" .. jobId)
+            end
+        end)
+    end
+
+    local function schedulePlayerCountReport(predictedCount)
+        if pendingReport then return end
+        pendingReport = true
+        local gap = math.max(0.1, tonumber(Config.ServerPopMonitor.MinEventGap) or 1.0)
+        local waitSec = math.max(0, gap - (os.clock() - lastSentAt))
+
+        Runtime.Spawn(function()
+            if waitSec > 0 then
+                task.wait(waitSec)
+                pendingReport = false
+                pushServerPlayerCount(#Players:GetPlayers(), false)
+            else
+                pendingReport = false
+                pushServerPlayerCount(predictedCount, false)
+            end
+        end)
+    end
+
+    Runtime.Connect(Players.PlayerAdded, function()
+        schedulePlayerCountReport(#Players:GetPlayers())
+    end)
+
+    Runtime.Connect(Players.PlayerRemoving, function()
+        -- PlayerRemoving fires just before the leaving player is removed from GetPlayers()
+        local predicted = math.max(0, #Players:GetPlayers() - 1)
+        schedulePlayerCountReport(predicted)
+    end)
+
+    Runtime.Spawn(function()
+        pushServerPlayerCount(#Players:GetPlayers(), true)
+        local interval = math.max(5.0, tonumber(Config.ServerPopMonitor.HeartbeatInterval) or 15.0)
+        while true do
+            task.wait(interval)
+            pushServerPlayerCount(#Players:GetPlayers(), true)
+        end
+    end)
+end
+end -- scope: ServerPopMonitor
 
 -- ========================================================================
 
