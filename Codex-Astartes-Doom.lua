@@ -1,6 +1,6 @@
 -- ========================================================================
 -- 🎓 CAMPUS 4 CLASS AUTOMATION FRAMEWORK (V78 + BATON SWIM + FRIEND TRADE STATUS LOGIC)
--- Includes: 🌙 Nightly Locker + Tidy | 🏷️ Auto RP Name + PFP | 👗 Auto Outfit | ✅ Swim Locker Checkmark | 🍳 Breakfast | 🏀 Basketball | 🔭 Star Gazing | 🧚 Fairy Flight | 💻 Computer | 🏊 Swim Spinner | 🏊 Baton Swim | 🧪 Potionology | 🏹 Archery | 🛒 Shopping | 📚 Homework | 📖 Study Hall | 📝 English | 🤖 API Captcha
+-- Includes: 🌙 Nightly Locker + Tidy | 🏷️ Auto RP Name + PFP | 👗 Auto Outfit | ✅ Swim Locker Checkmark | 🍳 Breakfast | 🏀 Basketball | 🔭 Star Gazing | 🧚 Fairy Flight | 💻 Computer | 🏊 Swim Spinner | 🏊 Baton Swim | 🧪 Potionology | 🏹 Archery | 🛒 Shopping | 📚 Homework | 🪑 Post-HW Spot Sit (9 Spots) | 📖 Study Hall | 📝 English | 🤖 API Captcha
 
 -- ========================================================================
 if not game:IsLoaded() then game.Loaded:Wait() end
@@ -36,7 +36,7 @@ if _G.Campus4MassInstanceFPS == nil then
     _G.Campus4MassInstanceFPS = 12
 end
 if _G.Campus4Disable3DRendering == nil then
-    _G.Campus4Disable3DRendering = true
+    _G.Campus4Disable3DRendering = false
 end
 
 if _G.Campus4MassInstanceMode then
@@ -95,6 +95,7 @@ if _G.AutoCloseSwimLockerDressUp == nil then _G.AutoCloseSwimLockerDressUp = tru
 if _G.AutoEnableStudyHall == nil then _G.AutoEnableStudyHall = true end
 if _G.AutoEnableSwimSpinner == nil then _G.AutoEnableSwimSpinner = true end
 if _G.AutoEnableBatonSwim == nil then _G.AutoEnableBatonSwim = true end
+if _G.AutoEnablePostHomeworkSpotSit == nil then _G.AutoEnablePostHomeworkSpotSit = true end
 if _G.AutoEnableEnglish == nil then _G.AutoEnableEnglish = true end
 if _G.AutoEnableSwimwearFashionShow == nil then _G.AutoEnableSwimwearFashionShow = true end
 if _G.AutoEnableAccountMonitor == nil then _G.AutoEnableAccountMonitor = true end
@@ -175,6 +176,33 @@ local Config = { Debug = false, -- true = show detailed class diagnostics
         PromptDisableTimeout = 0.50,          -- Wait for prompt to disable to prevent double-firing
         MinigameSearchCooldown = 1.50,        -- Throttle recursive Workspace fallback scans
         PromptGraceSeconds = 2.00             -- Keep session warm briefly between Grab and Return prompts
+    }, PostHomeworkSpotSit = {
+        Enabled = _G.AutoEnablePostHomeworkSpotSit,
+        Mode = "all",                         -- "all" = visit all 9 spots (10s each) | "one" = pick 1 unoccupied spot
+        HoldSeconds = 11.0,                   -- Hold duration per spot (yields immediately if a new class starts)
+        SeatWaitTimeout = 2.0,
+        PromptWaitTimeout = 1.5,
+        TeleportOffsetY = 1.4,
+        ClaimJitterMin = 0.15,
+        ClaimJitterMax = 0.55,
+        PeriodCooldownSeconds = 600.0,        -- Anti-loop window per period key (10m) so AFK never repeats in same period
+        EnabledSpots = {
+            SideOfPool = true,                -- MainMapBayBay.SideOfPoolSeats.SideOfPoolSeat (prompt)
+            CafeteriaTable = true,            -- Cafeteria.OutsideSeatModels.Default.Seats (no prompt)
+            PoolChair = true,                 -- MainMapBayBay...PoolChairModelV4.AdjustableLoungeChairSittingUp
+            WaterChair = true,                -- MainMapBayBay.ShallowPoolSeats.waterchair (prompt)
+            PoolStep = true,                  -- MainMapBayBay.ShallowPoolSeats.OnPoolStepSeat (prompt)
+            Floaties = true,                  -- RefreshingObjects -> Inner Tube (donutfloatie) / Floaties (no prompt)
+            InfinityEdge = true,              -- MainMapBayBay.InfinityEdgeSeats.InfinityEdgeEdgeSeat (prompt)
+            Swing = true,                     -- RefreshingObjects -> SwingV2withforce.Model.SwingSit (no prompt)
+            BalconyRailing = true             -- MainMapBayBay.BeachViewRailingSeats.RailingEdgeSeatBeachView (prompt)
+        },
+        ExitSpots = {
+            Vector3.new(2518, -16, -261),
+            Vector3.new(2530, -15, -249),
+            Vector3.new(2499, -18, -351)
+        },
+        ExitJitterRadius = 2.0                -- Small XZ spread so multiple accounts don't stack on the exact same pixel
     }, StudyHall = { Enabled = _G.AutoEnableStudyHall,
         -- Study Hall sometimes does not activate its UI until the character
         -- actually moves after the Auto Schedule teleport. Two separate W taps
@@ -323,6 +351,18 @@ _G.Campus4Runtime = {
     AutoOutfitDressing = false,
     AutoOutfitDone = false
 }
+
+if type(_G.Campus4PostHomeworkSpotSitState) ~= "table"
+    or _G.Campus4PostHomeworkSpotSitState.JobId ~= game.JobId
+    or _G.Campus4PostHomeworkSpotSitState.UserId ~= LocalPlayer.UserId
+then
+    _G.Campus4PostHomeworkSpotSitState = {
+        JobId = game.JobId,
+        UserId = LocalPlayer.UserId,
+        CompletedAt = {},
+        LastRunAt = 0
+    }
+end
 
 local Runtime = {}
 
@@ -1914,6 +1954,21 @@ function ClassController:Start(module)
 
     self.SessionId += 1
     local mySession = self.SessionId
+
+    -- Release any leftover post-homework seat weld before a new class starts.
+    if module ~= self.PostHomeworkSpotSit then
+        local _, startHum, startRoot = getCharacter()
+        if startRoot then
+            local oldWeld = startRoot:FindFirstChild("LunchQuestSeatWeld")
+            if oldWeld then pcall(function() oldWeld:Destroy() end) end
+        end
+        if startHum and startHum.Sit and self.PostHomeworkSpotSit then
+            pcall(function()
+                startHum.Sit = false
+                startHum:ChangeState(Enum.HumanoidStateType.GettingUp)
+            end)
+        end
+    end
 
     self.ActiveName = module.ClassName
     self.ActiveModule = module
@@ -4401,6 +4456,9 @@ function Homework:Run( sessionId )
         end
         if isHomeworkComplete(tool) or not ( withQuest and withQuest.Visible ) or finalProgress >= 18 then
             Logger.Log( "✅ [Homework] Completed " .. tostring( tool.Name ) )
+            if ClassController.PostHomeworkSpotSit and ClassController.PostHomeworkSpotSit.ArmAfterHomework then
+                ClassController.PostHomeworkSpotSit:ArmAfterHomework(tool)
+            end
         else
             Logger.Warn( "⚠️ [Homework] Assignment stopped at " .. tostring( finalProgress ) .. "/18" )
             break
@@ -7565,6 +7623,483 @@ hostOwner.NightLockerStop = function(reason) Night:Stop(reason or "Campus runtim
 ClassController.NightLocker = Night
 ClassController:Register(Night)
 end -- scope: NightLocker
+
+-- ========================================================================
+-- 🪑 POST-HOMEWORK SPOT SIT MODULE (9 VERIFIED SPOTS, ONCE PER PERIOD)
+-- ========================================================================
+-- Armed exclusively when Homework finishes an assignment. Runs once per
+-- in-game period (recorded by JobId + period bucket) so AFK accounts never
+-- loop, uses live per-group seat collection so RefreshingObjects respawns
+-- never go stale, and yields/cleans up immediately if a new class starts.
+do
+local PostHomeworkSpotSit = {
+    ClassName = "Post-Homework Spot Sit",
+    UseSharedTimer = false,
+    IsOverride = true,
+    State = {
+        Pending = false,
+        PendingPeriodKey = nil,
+        Running = false
+    }
+}
+
+local function spotAccountOffset(n)
+    if n <= 1 then return 0 end
+    local seed = LocalPlayer and (tonumber(LocalPlayer.UserId) or 0) or 0
+    if seed == 0 and LocalPlayer then
+        for i = 1, #LocalPlayer.Name do
+            seed = seed + string.byte(LocalPlayer.Name, i) * i
+        end
+    end
+    return seed % n
+end
+
+local function spotRotate(list, offset)
+    local out = {}
+    local n = #list
+    if n == 0 then return out end
+    offset = offset % n
+    for i = 1, n do
+        out[i] = list[((i - 1 + offset) % n) + 1]
+    end
+    return out
+end
+
+local function getSpotPeriodKey()
+    local classText = normalizeClassName(getCurrentClassName())
+    local clockHalf = ""
+
+    local hud = PlayerGui:FindFirstChild("HUD")
+    if hud then
+        for _, desc in ipairs(hud:GetDescendants()) do
+            if (desc:IsA("TextLabel") or desc:IsA("TextButton")) and desc.Visible then
+                local raw = tostring(desc.Text or "")
+                local half = string.match(string.lower(raw), "%d+:%d+%s*([ap]m)")
+                if half then
+                    clockHalf = half
+                    break
+                end
+            end
+        end
+    end
+
+    local bucket = (classText ~= "" and classText or "free")
+        .. (clockHalf ~= "" and ("|" .. clockHalf) or "")
+    return tostring(game.JobId) .. "|" .. bucket
+end
+
+local function isAnotherClassOccupyingSchedule()
+    local name = normalizeClassName(getCurrentClassName())
+    if name == "" then return false end
+    local mod = ClassController.Modules[name]
+    if mod and mod ~= PostHomeworkSpotSit and mod:IsEnabled() then
+        return true
+    end
+    return false
+end
+
+local function clearSpotSitState(humanoid, root)
+    if root then
+        local weld = root:FindFirstChild("LunchQuestSeatWeld")
+        if weld then pcall(function() weld:Destroy() end) end
+    end
+    if humanoid and humanoid.Sit then
+        pcall(function()
+            humanoid.Sit = false
+            humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
+        end)
+        task.wait(0.08)
+    end
+end
+
+local function waitForSpotSeated(sessionId, humanoid, seat, timeout)
+    local deadline = os.clock() + timeout
+    while os.clock() < deadline do
+        if not ClassController:IsSessionActive(sessionId, PostHomeworkSpotSit) then
+            return false
+        end
+        if seat and not seat.Parent then return false end
+        if seat and (humanoid.SeatPart == seat or seat.Occupant == humanoid) then
+            return true
+        end
+        if humanoid.SeatPart ~= nil then
+            return true
+        end
+        RunService.Heartbeat:Wait()
+    end
+    return false
+end
+
+local function collectSpotSeatsIn(container, nameFilter)
+    local seats = {}
+    if not container then return seats end
+    local filterLower = nameFilter and string.lower(nameFilter) or nil
+    for _, desc in ipairs(container:GetDescendants()) do
+        if desc:IsA("Seat") or desc:IsA("VehicleSeat") then
+            if not filterLower or string.find(string.lower(desc.Name), filterLower, 1, true) then
+                table.insert(seats, desc)
+            end
+        end
+    end
+    return seats
+end
+
+local function buildSpotGroups()
+    local groups = {}
+    local enabled = Config.PostHomeworkSpotSit.EnabledSpots or {}
+
+    local function addGroup(key, usePrompt, collector)
+        if enabled[key] ~= false then
+            table.insert(groups, {
+                Name = key,
+                UsePrompt = usePrompt,
+                Collect = collector
+            })
+        end
+    end
+
+    addGroup("SideOfPool", true, function()
+        local map = Workspace:FindFirstChild("MainMapBayBay")
+        return collectSpotSeatsIn(map and map:FindFirstChild("SideOfPoolSeats"), "SideOfPoolSeat")
+    end)
+
+    addGroup("CafeteriaTable", false, function()
+        local cafe = Workspace:FindFirstChild("Cafeteria")
+        local outside = cafe and cafe:FindFirstChild("OutsideSeatModels")
+        local def = outside and outside:FindFirstChild("Default")
+        local seatsFolder = def and def:FindFirstChild("Seats")
+        return collectSpotSeatsIn(seatsFolder, "lunchtable")
+    end)
+
+    addGroup("PoolChair", false, function()
+        local map = Workspace:FindFirstChild("MainMapBayBay")
+        local poolChairs = {}
+        if not map then return poolChairs end
+        for _, desc in ipairs(map:GetDescendants()) do
+            if desc:IsA("Model") and desc.Name == "PoolChairModelV4" then
+                local sitSeat = desc:FindFirstChild("AdjustableLoungeChairSittingUp", true)
+                if sitSeat and (sitSeat:IsA("Seat") or sitSeat:IsA("VehicleSeat")) then
+                    table.insert(poolChairs, sitSeat)
+                end
+            end
+        end
+        return poolChairs
+    end)
+
+    addGroup("WaterChair", true, function()
+        local map = Workspace:FindFirstChild("MainMapBayBay")
+        local shallow = map and map:FindFirstChild("ShallowPoolSeats")
+        return collectSpotSeatsIn(shallow, "waterchair")
+    end)
+
+    addGroup("PoolStep", true, function()
+        local map = Workspace:FindFirstChild("MainMapBayBay")
+        local shallow = map and map:FindFirstChild("ShallowPoolSeats")
+        return collectSpotSeatsIn(shallow, "OnPoolStepSeat")
+    end)
+
+    addGroup("Floaties", false, function()
+        local refreshing = Workspace:FindFirstChild("RefreshingObjects")
+        local floatieSeats = {}
+        if not refreshing then return floatieSeats end
+        for _, desc in ipairs(refreshing:GetDescendants()) do
+            if desc:IsA("Seat") or desc:IsA("VehicleSeat") then
+                local lowerName = string.lower(desc.Name)
+                local parentName = desc.Parent and string.lower(desc.Parent.Name) or ""
+                if string.find(lowerName, "float", 1, true)
+                    or string.find(parentName, "inner tube", 1, true)
+                    or string.find(parentName, "float", 1, true)
+                then
+                    table.insert(floatieSeats, desc)
+                end
+            end
+        end
+        return floatieSeats
+    end)
+
+    addGroup("InfinityEdge", true, function()
+        local map = Workspace:FindFirstChild("MainMapBayBay")
+        return collectSpotSeatsIn(map and map:FindFirstChild("InfinityEdgeSeats"), "InfinityEdge")
+    end)
+
+    addGroup("Swing", false, function()
+        local refreshing = Workspace:FindFirstChild("RefreshingObjects")
+        local swingSeats = {}
+        if not refreshing then return swingSeats end
+        for _, desc in ipairs(refreshing:GetDescendants()) do
+            if (desc:IsA("Seat") or desc:IsA("VehicleSeat")) and desc.Name == "SwingSit" then
+                table.insert(swingSeats, desc)
+            end
+        end
+        return swingSeats
+    end)
+
+    addGroup("BalconyRailing", true, function()
+        local map = Workspace:FindFirstChild("MainMapBayBay")
+        local railingSeats = map and map:FindFirstChild("BeachViewRailingSeats")
+        return collectSpotSeatsIn(railingSeats, "RailingEdgeSeat")
+    end)
+
+    return groups
+end
+
+local function findPromptForSpotSeat(seat)
+    local prompt = seat:FindFirstChildWhichIsA("ProximityPrompt", true)
+    if prompt and prompt.Enabled then return prompt end
+    local parent = seat.Parent
+    if parent and parent ~= Workspace then
+        local p = parent:FindFirstChildWhichIsA("ProximityPrompt", true)
+        if p and p.Enabled then return p end
+    end
+    return nil
+end
+
+local function fireSpotPromptSafe(prompt)
+    if type(fireproximityprompt) == "function" then
+        return pcall(fireproximityprompt, prompt)
+    end
+    return pcall(function()
+        prompt:InputHoldBegin()
+        task.wait((prompt.HoldDuration or 0) + 0.05)
+        prompt:InputHoldEnd()
+    end)
+end
+
+local function tpAndSitSpotSeat(sessionId, seat, usePrompt, humanoid, root)
+    if not seat or not seat.Parent then return false, "seat_missing" end
+    if seat.Occupant and seat.Occupant ~= humanoid then return false, "occupied" end
+
+    local jMin = tonumber(Config.PostHomeworkSpotSit.ClaimJitterMin) or 0.15
+    local jMax = tonumber(Config.PostHomeworkSpotSit.ClaimJitterMax) or 0.55
+    if jMax > jMin then
+        local jitter = math.random() * (jMax - jMin) + jMin
+        if not ClassController:Wait(sessionId, PostHomeworkSpotSit, jitter) then
+            return false, "session_ended"
+        end
+    end
+
+    if not seat.Parent then return false, "seat_refreshed" end
+    if seat.Occupant and seat.Occupant ~= humanoid then return false, "occupied_after_jitter" end
+
+    clearSpotSitState(humanoid, root)
+
+    pcall(function()
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.AssemblyAngularVelocity = Vector3.zero
+        root.CFrame = seat.CFrame * CFrame.new(0, Config.PostHomeworkSpotSit.TeleportOffsetY or 1.4, 0)
+    end)
+
+    if not ClassController:Wait(sessionId, PostHomeworkSpotSit, 0.12) then
+        return false, "session_ended"
+    end
+
+    if usePrompt then
+        local prompt = findPromptForSpotSeat(seat)
+        if prompt then
+            fireSpotPromptSafe(prompt)
+            if waitForSpotSeated(sessionId, humanoid, seat, Config.PostHomeworkSpotSit.PromptWaitTimeout or 1.5) then
+                return true, "prompt:" .. seat:GetFullName()
+            end
+        end
+    end
+
+    pcall(function()
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.AssemblyAngularVelocity = Vector3.zero
+        root.CFrame = seat.CFrame * CFrame.new(0, 1.0, 0)
+    end)
+
+    if not ClassController:Wait(sessionId, PostHomeworkSpotSit, 0.08) then
+        return false, "session_ended"
+    end
+
+    pcall(function() seat:Sit(humanoid) end)
+    if waitForSpotSeated(sessionId, humanoid, seat, Config.PostHomeworkSpotSit.SeatWaitTimeout or 2.0) then
+        return true, "seat:" .. seat:GetFullName()
+    end
+
+    local model = seat:FindFirstAncestorWhichIsA("Model")
+    local cd = model and model:FindFirstChildWhichIsA("ClickDetector", true)
+    if cd and type(fireclickdetector) == "function" then
+        pcall(fireclickdetector, cd, cd.MaxActivationDistance or 20)
+        if waitForSpotSeated(sessionId, humanoid, seat, Config.PostHomeworkSpotSit.SeatWaitTimeout or 2.0) then
+            return true, "clickdetector:" .. seat:GetFullName()
+        end
+    end
+
+    return false, "sit_failed:" .. seat:GetFullName()
+end
+
+local function trySpotGroup(sessionId, group, humanoid, root)
+    local seats = group.Collect()
+    if #seats == 0 then
+        return false, group.Name .. " (none_found)"
+    end
+
+    local rotatedSeats = spotRotate(seats, spotAccountOffset(#seats))
+    local occupiedCount = 0
+    local lastReason = "none_tried"
+
+    for _, seat in ipairs(rotatedSeats) do
+        if not ClassController:IsSessionActive(sessionId, PostHomeworkSpotSit) then
+            return false, "session_ended"
+        end
+        if seat and seat.Parent then
+            if seat.Occupant and seat.Occupant ~= humanoid then
+                occupiedCount += 1
+            else
+                local ok, reason = tpAndSitSpotSeat(sessionId, seat, group.UsePrompt, humanoid, root)
+                if ok then
+                    return true, group.Name .. " -> " .. reason
+                end
+                lastReason = reason
+            end
+        end
+    end
+
+    if occupiedCount == #seats then
+        lastReason = "all_occupied"
+    end
+    return false, group.Name .. " (" .. lastReason .. ")"
+end
+
+function PostHomeworkSpotSit:ArmAfterHomework(tool)
+    if not self:IsEnabled() then return false end
+
+    local periodKey = getSpotPeriodKey()
+    local saved = _G.Campus4PostHomeworkSpotSitState
+    local cooldown = tonumber(Config.PostHomeworkSpotSit.PeriodCooldownSeconds) or 600.0
+    local prevAt = saved.CompletedAt[periodKey]
+
+    if prevAt and (os.clock() - prevAt) < cooldown then
+        Logger.Debug("🪑 [SpotSit] Already recorded for period (" .. periodKey .. "); skipping.")
+        return false
+    end
+
+    self.State.Pending = true
+    self.State.PendingPeriodKey = periodKey
+    Logger.Log("🪑 [SpotSit] Armed after homework for period: " .. periodKey)
+    return true
+end
+
+function PostHomeworkSpotSit:IsEnabled()
+    return Config.PostHomeworkSpotSit.Enabled and _G.AutoEnablePostHomeworkSpotSit ~= false
+end
+
+function PostHomeworkSpotSit:CheckOverride()
+    if not self.State.Pending and not self.State.Running then
+        return false
+    end
+    if isAnotherClassOccupyingSchedule() then
+        return false
+    end
+    return true
+end
+
+function PostHomeworkSpotSit:CanStart()
+    return self:CheckOverride()
+end
+
+function PostHomeworkSpotSit:Run(sessionId)
+    local periodKey = self.State.PendingPeriodKey or getSpotPeriodKey()
+    local saved = _G.Campus4PostHomeworkSpotSitState
+
+    -- Latch immediately so AFK or early class interruption never re-loops this period.
+    saved.CompletedAt[periodKey] = os.clock()
+    saved.LastRunAt = os.clock()
+    self.State.Pending = false
+    self.State.PendingPeriodKey = nil
+    self.State.Running = true
+
+    Logger.Log("🪑 [SpotSit] Running post-homework spot routine (" .. periodKey .. ")")
+
+    local _, humanoid, root = getCharacter()
+    if not humanoid or not root then
+        self.State.Running = false
+        return
+    end
+
+    local groups = buildSpotGroups()
+    if #groups == 0 then
+        self.State.Running = false
+        return
+    end
+
+    local rotatedGroups = spotRotate(groups, spotAccountOffset(#groups))
+    local holdSec = tonumber(Config.PostHomeworkSpotSit.HoldSeconds) or 10.0
+
+    if Config.PostHomeworkSpotSit.Mode == "all" then
+        local visited = 0
+        for _, group in ipairs(rotatedGroups) do
+            if not ClassController:IsSessionActive(sessionId, self) then break end
+            _, humanoid, root = getCharacter()
+            if not humanoid or not root then break end
+
+            local ok, info = trySpotGroup(sessionId, group, humanoid, root)
+            Logger.Log("🪑 [SpotSit] " .. tostring(ok) .. " " .. tostring(info))
+            if ok then
+                visited += 1
+                if not ClassController:Wait(sessionId, self, holdSec) then
+                    break
+                end
+            end
+        end
+        Logger.Log("🪑 [SpotSit] Finished period (" .. tostring(visited) .. "/" .. tostring(#rotatedGroups) .. " spots).")
+    else
+        for _, group in ipairs(rotatedGroups) do
+            if not ClassController:IsSessionActive(sessionId, self) then break end
+            _, humanoid, root = getCharacter()
+            if not humanoid or not root then break end
+
+            local ok, info = trySpotGroup(sessionId, group, humanoid, root)
+            Logger.Log("🪑 [SpotSit] " .. tostring(ok) .. " " .. tostring(info))
+            if ok then
+                ClassController:Wait(sessionId, self, holdSec)
+                break
+            end
+        end
+    end
+
+    -- Vacate the last seat and park at one of the safe ExitSpots so other accounts/players can use the seats.
+    -- Skip only if a higher-priority class/override already took over the session.
+    if ClassController:IsSessionActive(sessionId, self) then
+        local exitSpots = Config.PostHomeworkSpotSit.ExitSpots
+        if type(exitSpots) == "table" and #exitSpots > 0 then
+            local _, exitHum, exitRoot = getCharacter()
+            if exitHum and exitRoot then
+                clearSpotSitState(exitHum, exitRoot)
+                local idx = spotAccountOffset(#exitSpots) + 1
+                local chosen = exitSpots[idx] or exitSpots[1]
+                local jr = tonumber(Config.PostHomeworkSpotSit.ExitJitterRadius) or 0
+                local jx = jr > 0 and (math.random() * 2 - 1) * jr or 0
+                local jz = jr > 0 and (math.random() * 2 - 1) * jr or 0
+                local dest = Vector3.new(chosen.X + jx, chosen.Y + 2.0, chosen.Z + jz)
+                pcall(function()
+                    exitRoot.AssemblyLinearVelocity = Vector3.zero
+                    exitRoot.AssemblyAngularVelocity = Vector3.zero
+                    exitRoot.CFrame = CFrame.new(dest)
+                end)
+                Logger.Log(string.format(
+                    "🪑 [SpotSit] Vacated seat -> parked at ExitSpot #%d (%.0f, %.0f, %.0f)",
+                    idx, chosen.X, chosen.Y, chosen.Z
+                ))
+            end
+        end
+    end
+
+    self.State.Running = false
+end
+
+function PostHomeworkSpotSit:Stop(reason)
+    self.State.Running = false
+    local _, humanoid, root = getCharacter()
+    clearSpotSitState(humanoid, root)
+    Logger.Debug("🪑 [SpotSit] Cleanup complete | " .. tostring(reason))
+end
+
+ClassController.PostHomeworkSpotSit = PostHomeworkSpotSit
+ClassController:Register(PostHomeworkSpotSit)
+end -- scope: PostHomeworkSpotSit
 
 
 -- ========================================================================
