@@ -239,7 +239,8 @@ local Config = { Debug = false, -- true = show detailed class diagnostics
         Enabled = _G.AutoEnableAutoOutfit,
         SkipWhenRPNameExists = true, -- Matches original guard: skip dressing accounts that already have a custom RP name
         WaitBeforeFarming = true,    -- Block class farming, ClassJoinSettings.On, and profile scans until Auto RP/Outfit finishes or skips
-        StartupGateTimeout = 75.0,   -- Safety fallback (seconds) so farming can never deadlock if Dress Up UI stalls
+        StartupGateTimeout = 0,      -- 0 = strictly wait until RP Name + PFP + Outfit + Face + Body + Hair + Done all complete (set >0 for a fallback cap)
+        CategoryRetries = 3,         -- Retry clicking Outfit/Face/Hair tabs if entries haven't loaded yet
         SwarmPort = _G.SwarmPort or 18765, -- Notifies shadow_swarm_batch.py to shrink window back to 188x188 when dress-up finishes/skips
         StepDelay = 1.5,
         UiTimeout = 8.0,
@@ -1280,35 +1281,54 @@ local function runAutoOutfitDressUp()
             return
         end
 
-        -- OUTFIT (dynamic from ClothesFrame.ClothesPage)
-        local outfitTab = firstSelection:FindFirstChild("Outfit")
-        autoOutfitVimClick(outfitTab)
+        local maxRetries = math.max(1, tonumber(Config.AutoOutfit.CategoryRetries) or 3)
+
+        local function runCategoryWithRetry(label, tabButton, getContainer, preferredBtn)
+            for attempt = 1, maxRetries do
+                if tabButton then
+                    autoOutfitHybridClick(tabButton)
+                end
+                autoOutfitWait(Config.AutoOutfit.StepDelay)
+                local container = getContainer()
+                if equipDynamicDressUpItem(label, container, preferredBtn) then
+                    return true
+                end
+                Logger.Debug("⚠️ [AutoOutfit] " .. tostring(label) .. " attempt " .. tostring(attempt) .. "/" .. tostring(maxRetries) .. " did not find entries; retrying...")
+                autoOutfitWait(0.75)
+            end
+            return false
+        end
+
+        -- 1) OUTFIT (dynamic from ClothesFrame.ClothesPage)
+        local outfitOk = runCategoryWithRetry(
+            "Outfit",
+            firstSelection:FindFirstChild("Outfit"),
+            function()
+                local clothesFrame = centralFrame:FindFirstChild("ClothesFrame")
+                return clothesFrame and clothesFrame:FindFirstChild("ClothesPage")
+            end
+        )
         autoOutfitWait(Config.AutoOutfit.StepDelay)
 
-        local clothesFrame = centralFrame:FindFirstChild("ClothesFrame")
-        local clothesPage = clothesFrame and clothesFrame:FindFirstChild("ClothesPage")
-        equipDynamicDressUpItem("Outfit", clothesPage)
-
+        -- 2) FACE (dynamic from MakeupFrame.FullFaceFrame.MakeupPage)
+        local faceOk = runCategoryWithRetry(
+            "Face",
+            firstSelection:FindFirstChild("Face"),
+            function()
+                local makeupFrame = centralFrame:FindFirstChild("MakeupFrame")
+                local fullFaceFrame = makeupFrame and makeupFrame:FindFirstChild("FullFaceFrame")
+                return fullFaceFrame and fullFaceFrame:FindFirstChild("MakeupPage")
+            end
+        )
         autoOutfitWait(Config.AutoOutfit.StepDelay)
 
-        -- FACE (dynamic from MakeupFrame.FullFaceFrame.MakeupPage)
-        autoOutfitVimClick(firstSelection:FindFirstChild("Face"))
-        autoOutfitWait(Config.AutoOutfit.StepDelay)
-
-        local makeupFrame = centralFrame:FindFirstChild("MakeupFrame")
-        local fullFaceFrame = makeupFrame and makeupFrame:FindFirstChild("FullFaceFrame")
-        local makeupPage = fullFaceFrame and fullFaceFrame:FindFirstChild("MakeupPage")
-        equipDynamicDressUpItem("Face", makeupPage)
-
-        autoOutfitWait(Config.AutoOutfit.StepDelay)
-
-        -- BODY TYPE / ANIMATION / SKIN
-        autoOutfitVimClick(firstSelection:FindFirstChild("Body"))
+        -- 3) BODY TYPE / ANIMATION / SKIN
+        autoOutfitHybridClick(firstSelection:FindFirstChild("Body"))
         autoOutfitWait(Config.AutoOutfit.StepDelay)
 
         local bodySelection = secondSelection:FindFirstChild("Body")
         if bodySelection then
-            autoOutfitVimClick(bodySelection:FindFirstChild("BodyTypes"))
+            autoOutfitHybridClick(bodySelection:FindFirstChild("BodyTypes"))
             autoOutfitWait(Config.AutoOutfit.StepDelay)
 
             local bodyTypesFrame = centralFrame:FindFirstChild("BodyTypesFrame")
@@ -1321,7 +1341,7 @@ local function runAutoOutfitDressUp()
 
             autoOutfitWait(Config.AutoOutfit.StepDelay)
 
-            autoOutfitVimClick(bodySelection:FindFirstChild("Animations"))
+            autoOutfitHybridClick(bodySelection:FindFirstChild("Animations"))
             autoOutfitWait(Config.AutoOutfit.StepDelay)
 
             local animations = thirdSelection:FindFirstChild("Animations")
@@ -1336,7 +1356,7 @@ local function runAutoOutfitDressUp()
 
             autoOutfitWait(Config.AutoOutfit.StepDelay)
 
-            autoOutfitVimClick(bodySelection:FindFirstChild("Skintone"))
+            autoOutfitHybridClick(bodySelection:FindFirstChild("Skintone"))
             autoOutfitWait(Config.AutoOutfit.StepDelay)
 
             local skinColors = thirdSelection:FindFirstChild("Skin Colors")
@@ -1350,17 +1370,19 @@ local function runAutoOutfitDressUp()
             autoOutfitWait(Config.AutoOutfit.StepDelay)
         end
 
-        -- HAIR (dynamic from HairFrame.Inner)
-        autoOutfitVimClick(firstSelection:FindFirstChild("Hairstyle"))
+        -- 4) HAIR (dynamic from HairFrame.Inner — verified with retries before closing Done)
+        local hairOk = runCategoryWithRetry(
+            "Hair",
+            firstSelection:FindFirstChild("Hairstyle"),
+            function()
+                local hairFrame = centralFrame:FindFirstChild("HairFrame")
+                return hairFrame and hairFrame:FindFirstChild("Inner")
+            end,
+            "Button"
+        )
         autoOutfitWait(Config.AutoOutfit.StepDelay)
 
-        local hairFrame = centralFrame:FindFirstChild("HairFrame")
-        local hairInner = hairFrame and hairFrame:FindFirstChild("Inner")
-        equipDynamicDressUpItem("Hair", hairInner, "Button")
-
-        autoOutfitWait(Config.AutoOutfit.StepDelay)
-
-        -- DONE
+        -- 5) DONE (only close after Outfit, Face, Body, and Hair have all run)
         local attempts = 0
         local characterCreation = PlayerGui:FindFirstChild("CharacterCreation")
 
@@ -1379,7 +1401,10 @@ local function runAutoOutfitDressUp()
         if characterCreation and characterCreation.Enabled then
             Logger.Warn("⚠️ [AutoOutfit] Dress Up menu stayed enabled after Done retries.")
         else
-            Logger.Debug("✅ [AutoOutfit] Auto outfit complete.")
+            Logger.Debug(string.format(
+                "✅ [AutoOutfit] Complete (outfit=%s, face=%s, hair=%s).",
+                tostring(outfitOk), tostring(faceOk), tostring(hairOk)
+            ))
         end
     end)
 
