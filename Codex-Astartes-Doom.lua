@@ -36,7 +36,7 @@ if _G.Campus4MassInstanceFPS == nil then
     _G.Campus4MassInstanceFPS = 8
 end
 if _G.Campus4Disable3DRendering == nil then
-    _G.Campus4Disable3DRendering = false
+    _G.Campus4Disable3DRendering = true
 end
 
 if _G.Campus4MassInstanceMode then
