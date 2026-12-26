@@ -238,6 +238,8 @@ local Config = { Debug = false, -- true = show detailed class diagnostics
     }, AutoOutfit = {
         Enabled = _G.AutoEnableAutoOutfit,
         SkipWhenRPNameExists = true, -- Matches original guard: skip dressing accounts that already have a custom RP name
+        WaitBeforeFarming = true,    -- Block class farming, ClassJoinSettings.On, and profile scans until Auto RP/Outfit finishes or skips
+        StartupGateTimeout = 75.0,   -- Safety fallback (seconds) so farming can never deadlock if Dress Up UI stalls
         SwarmPort = _G.SwarmPort or 18765, -- Notifies shadow_swarm_batch.py to shrink window back to 188x188 when dress-up finishes/skips
         StepDelay = 1.5,
         UiTimeout = 8.0,
@@ -349,7 +351,9 @@ _G.Campus4Runtime = {
     Threads = setmetatable({}, { __mode = "k" }),
     CaptchaActive = false,
     AutoOutfitDressing = false,
-    AutoOutfitDone = false
+    AutoOutfitDone = false,
+    StartedAt = os.clock(),
+    WakeController = nil
 }
 
 if type(_G.Campus4PostHomeworkSpotSitState) ~= "table"
@@ -382,6 +386,23 @@ function Runtime.Spawn(func)
     local thread = task.spawn(func)
     _G.Campus4Runtime.Threads[thread] = true
     return thread
+end
+
+function Runtime.IsDressUpGateCleared()
+    if not (Config.AutoOutfit and Config.AutoOutfit.WaitBeforeFarming) then
+        return true
+    end
+    local rt = _G.Campus4Runtime
+    if not rt or rt.AutoOutfitDone then
+        return true
+    end
+    local timeout = tonumber(Config.AutoOutfit.StartupGateTimeout) or 75.0
+    if timeout > 0 and (os.clock() - (rt.StartedAt or 0)) >= timeout then
+        rt.AutoOutfitDressing = false
+        rt.AutoOutfitDone = true
+        return true
+    end
+    return false
 end
 
 -- Only farming workers wait for the player threshold; HUD setup stays live.
@@ -1475,9 +1496,13 @@ local function notifySwarmDressUpDone()
             print("[SWARM_DRESSUP_DONE] " .. uname)
         end
     end)
+
+    if _G.Campus4Runtime and type(_G.Campus4Runtime.WakeController) == "function" then
+        pcall(_G.Campus4Runtime.WakeController)
+    end
 end
 
-Runtime.SpawnFarming(function()
+Runtime.Spawn(function()
     local ok, err = pcall(runAutoRPName)
     if not ok then
         Logger.Warn("❌ [AutoRPName] " .. tostring(err))
@@ -1490,6 +1515,12 @@ end
 -- ⚙️ INITIAL SETTINGS & UI NUKE
 -- ========================================================================
 Runtime.SpawnFarming(function()
+    local owner = _G.Campus4Runtime
+    while _G.Campus4Runtime == owner and not Runtime.IsDressUpGateCleared() do
+        task.wait(0.20)
+    end
+    if _G.Campus4Runtime ~= owner then return end
+
     local rh4Classes = PlayerGui:WaitForChild("RH4Classes", 5)
     if rh4Classes then
         local onBtn = Utils.deepWait(rh4Classes, 3, "AnnouncementFrame", "ScheduleVisual", "ClassJoinSettings", "On")
@@ -1934,6 +1965,7 @@ end
 
 function ClassController:Start(module)
     if not Runtime.FarmingReady then return end
+    if not Runtime.IsDressUpGateCleared() then return end
     if self.ActiveModule or not module or not module:IsEnabled() then
         return
     end
@@ -2010,6 +2042,7 @@ function ClassController:Update()
     -- Observe day/night transitions even when another class has higher priority.
     if self.NightLocker then self.NightLocker:WindowEligible() end
     if not Runtime.FarmingReady then return end
+    if not Runtime.IsDressUpGateCleared() then return end
     if _G.Campus4Runtime.CaptchaActive then return end
 
     -- Overrides are cached as module references so Update() does not rebuild
@@ -8758,6 +8791,7 @@ local function checkTradeIconStatus()
     Runtime.Spawn(function()
         while ClassController.ActiveModule
             or _G.Campus4Runtime.CaptchaActive
+            or not Runtime.IsDressUpGateCleared()
         do
             if not enoughPlayersForTradeCheck() then
                 setWaitingForPlayerCount()
@@ -9295,6 +9329,7 @@ local function requestControllerUpdate()
         ClassController:Update()
     end)
 end
+_G.Campus4Runtime.WakeController = requestControllerUpdate
 
 -- Primary controller wake signals.
 Runtime.Connect(
