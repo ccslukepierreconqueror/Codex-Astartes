@@ -1,6 +1,6 @@
 -- ========================================================================
 -- 🎓 CAMPUS 4 CLASS AUTOMATION FRAMEWORK (V78 + BATON SWIM + FRIEND TRADE STATUS LOGIC)
--- Includes: 🌙 Nightly Locker + Tidy | ⛲ Auto-Wish (Fountain 4-5 AM Post-Tidy, 3h CD) | 🏷️ Auto RP Name + PFP | 👗 Auto Outfit | ✅ Swim Locker Checkmark | 🍳 Breakfast | 🏀 Basketball | 🔭 Star Gazing | 🧚 Fairy Flight | 💻 Computer | 🏊 Swim Spinner | 🏊 Baton Swim | 🧪 Potionology | 🏹 Archery | 🛒 Shopping | 📚 Homework | 🪑 Post-HW Spot Sit (9 Spots) | 📖 Study Hall | 📝 English | 🤖 API Captcha
+-- Includes: 🌙 Nightly Locker + Tidy | ⛲ Auto-Wish (Fountain 4-5 AM Post-Tidy, 3h CD) | 🏷️ Auto RP Name + PFP | 👗 Auto Outfit | ✅ Swim Locker Checkmark | 🍳 Breakfast | 🏀 Basketball | 🔭 Star Gazing | 🧚 Fairy Flight | 💻 Computer | 🏊 Swim Spinner | 🏊 Baton Swim | 🧪 Potionology | 🏹 Archery | 🛒 Shopping | 📚 Homework | 🪑 Post-HW Spot Sit (9 Spots) | 📖 Study Hall | 📝 English | 🛡️ Staff Guard (Launcher Evict) | 🤖 API Captcha
 
 -- ========================================================================
 if not game:IsLoaded() then game.Loaded:Wait() end
@@ -102,6 +102,7 @@ if _G.AutoEnableAccountMonitor == nil then _G.AutoEnableAccountMonitor = true en
 if _G.AutoEnableServerPopMonitor == nil then _G.AutoEnableServerPopMonitor = true end
 if _G.AutoEnableNightLocker == nil then _G.AutoEnableNightLocker = true end
 if _G.AutoEnableAutoWish == nil then _G.AutoEnableAutoWish = true end
+if _G.AutoEnableStaffGuard == nil then _G.AutoEnableStaffGuard = true end
 local Config = { Debug = false, -- true = show detailed class diagnostics
     Basketball = { Enabled = _G.AutoEnableBasketball, Power = 37.0, ArcY = 1.5, Timeouts = { Acquisition = 2.0, Equip = 0.80, Teleport = 1.0, PromptReady = 0.75, Result = 2.50 }, Delays = { RequestRetry = 0.15, Cooldown = 0.35, Failure = 0.05, ReturnGrace = 1.50, FaceStabilize = 0.10 }, Tolerances = { Teleport = 1.5, Position = 2.0, FacingMax = 3.0, FacingCorrection = 0.5 }, MultiInstance = { Slots = 24, SlotSpacing = 0.08, GroupSize = 3, ShotGroupDuration = 1.20, LaneSpacing = 2.75, HoldSpacing = 3.5 } }, Potionology = { Enabled = _G.AutoEnablePotionologyClass, ClickDelay = 0.3, ChangeTimeout = 2.50, PollRate = 0.03 }, Archery = { Enabled = _G.AutoEnableArchery, Delays = { ShotCooldown = 0.42, TargetReuse = 0.52, BlockedRetry = 0.20, IdlePoll = 0.025 }, Timeouts = { Result = 1.40 }, Tolerances = { Endpoint = 6.0 } }, Shopping = { Enabled = _G.AutoEnableShopping, ClickDelay = 0.7, UpdateTimeout = 1.20, IdlePoll = 0.05 }, Computer = { Enabled = _G.AutoEnableComputer,
         -- The client sends one character at a time through
@@ -321,7 +322,7 @@ Config.AutoWish = {
     TeleportOffsetY = 3.0,
     ReturnToDormWait = 2.5,                 -- Wait after DormFolder.TeleportToDorm before restoring collision
     StageTimeout = 15.0,
-    HaloWebhookUrl = "https://discord.com/api/webhooks/1586387342917243013/Q3lYetQh6P9zd1_mvZiJ-0gqKgnLRGsA22cbnAYJJoSjTZ4cnE-lsW3JQgG_s4mNTJ5Z",
+    HaloWebhookUrl = "https://discord.com/api/webhooks/1553831356587319307/8ssZEPXgh0i4ZqpqwZvqGO92j_wzBCtQNXc5-zWkYksWkH_tY3MgopJZI1stBJvKRj6o",
     AnswerKey = {
         ["annakieran"] = 3, ["kirbysluckystar"] = 3, ["carolyndimond"] = 4, ["royale_oceaname"] = 4,
         ["cosmic_milki"] = 3, ["dxnedd"] = 3, ["karmfinity"] = 3, ["geminifeeds"] = 1,
@@ -329,6 +330,37 @@ Config.AutoWish = {
         ["adorsxfith"] = 2, ["etherealviper"] = 2, ["awesomekid97801"] = 1, ["ghmh21"] = 1,
         ["itscty_p11lr"] = 2, ["lqvly_onx"] = 4, ["dancingallison"] = 4, ["marci_bear"] = 1,
         ["never_manic"] = 1, ["jack89540"] = 1, ["trusfratedbreadgenie"] = 3
+    }
+}
+
+-- Staff Guard (Manual UserIds Only): zero Roblox API calls.
+-- When any UserId in WatchUserIds is in the server or joins, farming stops immediately and
+-- Lua polls shadow_swarm_batch.py so the launcher closes the instance & hops after 1-2 mins (0 strikes).
+Config.StaffGuard = {
+    Enabled = _G.AutoEnableStaffGuard,
+    SwarmPort = _G.SwarmPort or 18765,
+    ReportRetryInterval = 2.0,             -- Keep polling the launcher every 2s until the launcher closes this client
+    WatchUserIds = {
+        [33234] = "Ice7",                  -- @Ice7 (Owner)
+        [29622] = "callmehbob",            -- @callmehbob
+        [1307316] = "Ironclaw33",          -- @Ironclaw33 (Admin)
+        [6224790] = "Kittzilla",           -- @Kittzilla (Admin)
+        [35814207] = "ReddieTheTeddy",     -- @ReddieTheTeddy (Admin)
+        [59943819] = "Beeism",             -- @Beeism
+        [60390657] = "calinpj04",          -- @calinpj04 (Admin)
+        [80010659] = "Almaza",             -- @Almaza (Admin)
+        [137125569] = "LauncelotHandsome", -- @LauncelotHandsome (Admin)
+        [141469456] = "In_studio",         -- @In_studio
+        [163000945] = "Its_CHEEPI",        -- @Its_CHEEPI (Admin)
+        [417513107] = "Neopolitime",       -- @Neopolitime (Admin)
+        [497720271] = "Sukimeki",          -- @Sukimeki (Admin)
+        [634449478] = "PureSweetener",     -- @PureSweetener (Admin)
+        [1340286658] = "Vioncii",          -- @Vioncii (Admin)
+        [1693214344] = "JamJooJoo",        -- @JamJooJoo (Admin)
+        [1806800956] = "Totally Notice",   -- Totally Notice
+        [2758910072] = "Seizarii",         -- @Seizarii (Admin)
+        [2776132132] = "AltinaOrion",      -- @AltinaOrion (Admin)
+        [3742311071] = "Jammo_RBLX",       -- @Jammo_RBLX (Admin)
     }
 }
 
@@ -386,6 +418,7 @@ _G.Campus4Runtime = {
     -- reinjection. Running tasks remain alive through Roblox's scheduler.
     Threads = setmetatable({}, { __mode = "k" }),
     CaptchaActive = false,
+    StaffGuardTriggered = false,
     AutoOutfitDressing = false,
     AutoOutfitDone = false,
     StartedAt = os.clock(),
@@ -2026,6 +2059,7 @@ end
 function ClassController:Start(module)
     if not Runtime.FarmingReady then return end
     if not Runtime.IsDressUpGateCleared() then return end
+    if _G.Campus4Runtime.StaffGuardTriggered then return end
     if self.ActiveModule or not module or not module:IsEnabled() then
         return
     end
@@ -2103,6 +2137,10 @@ function ClassController:Update()
     if self.NightLocker then self.NightLocker:WindowEligible() end
     if not Runtime.FarmingReady then return end
     if not Runtime.IsDressUpGateCleared() then return end
+    if _G.Campus4Runtime.StaffGuardTriggered then
+        if self.ActiveModule then self:Stop("staff-guard") end
+        return
+    end
     if _G.Campus4Runtime.CaptchaActive then return end
 
     -- Overrides are cached as module references so Update() does not rebuild
@@ -10105,6 +10143,109 @@ if Config.ServerPopMonitor and Config.ServerPopMonitor.Enabled then
     end)
 end
 end -- scope: ServerPopMonitor
+
+-- ========================================================================
+-- 🛡️ STAFF GUARD (MANUAL USERIDS ONLY -> LAUNCHER-DRIVEN KILL & HOP)
+-- ========================================================================
+-- Zero Roblox web API calls. Checks local Players against Config.StaffGuard.WatchUserIds
+-- on startup and PlayerAdded. On match, immediately stops active farming and polls
+-- shadow_swarm_batch.py so the launcher kills this instance, blacklists the public JobId,
+-- and hops after 1-2 minutes (0 face-lock strikes).
+do
+if Config.StaffGuard and Config.StaffGuard.Enabled then
+    local watchedIds = {}
+    for uid, label in pairs(Config.StaffGuard.WatchUserIds or {}) do
+        local num = tonumber(uid)
+        if label and num and num > 0 then
+            watchedIds[num] = (type(label) == "string" and label ~= "") and label or ("Id:" .. tostring(num))
+        end
+    end
+
+    local triggered = false
+
+    local function pushStaffAlertToLauncher(staffName, staffId, reason)
+        local port = tonumber(_G.SwarmPort or Config.StaffGuard.SwarmPort) or 18765
+        local uname = tostring(LocalPlayer.Name or "")
+        local jobId = tostring(game.JobId or "")
+        if uname == "" then return false end
+
+        local sentHttp = false
+        if makeHttpRequest then
+            local ok = pcall(function()
+                local res = makeHttpRequest({
+                    Url = "http://127.0.0.1:" .. tostring(port) .. "/diamonds",
+                    Method = "POST",
+                    Headers = { ["Content-Type"] = "application/json" },
+                    Body = HttpService:JSONEncode({
+                        username = uname,
+                        staff_detected = true,
+                        staff_name = tostring(staffName or "WatchedStaff"),
+                        staff_userid = tostring(staffId or ""),
+                        staff_reason = tostring(reason or "WatchUserId"),
+                        job_id = jobId
+                    })
+                })
+                if res and (res.StatusCode == 200 or res.Success) then
+                    sentHttp = true
+                end
+            end)
+            if not ok then sentHttp = false end
+        end
+
+        return sentHttp
+    end
+
+    local function triggerStaffEvict(plr, label)
+        if triggered then return end
+        triggered = true
+        _G.Campus4Runtime.StaffGuardTriggered = true
+
+        local staffName = (plr and tostring(plr.Name)) or tostring(label or "WatchedStaff")
+        local staffId = (plr and tostring(plr.UserId)) or "?"
+        local reason = "WatchId:" .. tostring(label or staffId)
+        local jobId = tostring(game.JobId or "")
+
+        Logger.Warn(string.format(
+            "🛡️ [StaffGuard] Matched UserId %s (%s | %s) -> stopping farm & polling launcher to close/hop!",
+            staffId, staffName, tostring(label)
+        ))
+
+        pcall(function()
+            if ClassController and ClassController.ActiveModule then
+                ClassController:Stop("staff-guard:" .. staffName)
+            end
+        end)
+
+        -- Fallback log tag read by shadow_swarm_batch.py if HTTP is blocked
+        print("[SWARM_STAFF] " .. tostring(LocalPlayer.Name or "") .. "|" .. staffName .. "|" .. reason .. "|" .. jobId .. "|" .. staffId)
+
+        local owner = _G.Campus4Runtime
+        Runtime.Spawn(function()
+            local retryInterval = math.max(0.5, tonumber(Config.StaffGuard.ReportRetryInterval) or 2.0)
+            while _G.Campus4Runtime == owner do
+                pushStaffAlertToLauncher(staffName, staffId, reason)
+                task.wait(retryInterval)
+            end
+        end)
+    end
+
+    local function checkPlayerId(plr)
+        if triggered or not plr or plr == LocalPlayer then return end
+        local label = watchedIds[plr.UserId]
+        if label then
+            triggerStaffEvict(plr, label)
+        end
+    end
+
+    if next(watchedIds) ~= nil then
+        Runtime.Connect(Players.PlayerAdded, checkPlayerId)
+        for _, plr in ipairs(Players:GetPlayers()) do
+            checkPlayerId(plr)
+            if triggered then break end
+        end
+    end
+end
+end -- scope: StaffGuard
 
 -- ========================================================================
 
