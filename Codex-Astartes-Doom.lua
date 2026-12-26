@@ -1,6 +1,6 @@
 -- ========================================================================
 -- 🎓 CAMPUS 4 CLASS AUTOMATION FRAMEWORK (V78 + BATON SWIM + FRIEND TRADE STATUS LOGIC)
--- Includes: 🌙 Nightly Locker + Tidy | 🏷️ Auto RP Name + PFP | 👗 Auto Outfit | ✅ Swim Locker Checkmark | 🍳 Breakfast | 🏀 Basketball | 🔭 Star Gazing | 🧚 Fairy Flight | 💻 Computer | 🏊 Swim Spinner | 🏊 Baton Swim | 🧪 Potionology | 🏹 Archery | 🛒 Shopping | 📚 Homework | 🪑 Post-HW Spot Sit (9 Spots) | 📖 Study Hall | 📝 English | 🤖 API Captcha
+-- Includes: 🌙 Nightly Locker + Tidy | ⛲ Auto-Wish (Fountain 4-5 AM Post-Tidy, 3h CD) | 🏷️ Auto RP Name + PFP | 👗 Auto Outfit | ✅ Swim Locker Checkmark | 🍳 Breakfast | 🏀 Basketball | 🔭 Star Gazing | 🧚 Fairy Flight | 💻 Computer | 🏊 Swim Spinner | 🏊 Baton Swim | 🧪 Potionology | 🏹 Archery | 🛒 Shopping | 📚 Homework | 🪑 Post-HW Spot Sit (9 Spots) | 📖 Study Hall | 📝 English | 🤖 API Captcha
 
 -- ========================================================================
 if not game:IsLoaded() then game.Loaded:Wait() end
@@ -101,6 +101,7 @@ if _G.AutoEnableSwimwearFashionShow == nil then _G.AutoEnableSwimwearFashionShow
 if _G.AutoEnableAccountMonitor == nil then _G.AutoEnableAccountMonitor = true end
 if _G.AutoEnableServerPopMonitor == nil then _G.AutoEnableServerPopMonitor = true end
 if _G.AutoEnableNightLocker == nil then _G.AutoEnableNightLocker = true end
+if _G.AutoEnableAutoWish == nil then _G.AutoEnableAutoWish = true end
 local Config = { Debug = false, -- true = show detailed class diagnostics
     Basketball = { Enabled = _G.AutoEnableBasketball, Power = 37.0, ArcY = 1.5, Timeouts = { Acquisition = 2.0, Equip = 0.80, Teleport = 1.0, PromptReady = 0.75, Result = 2.50 }, Delays = { RequestRetry = 0.15, Cooldown = 0.35, Failure = 0.05, ReturnGrace = 1.50, FaceStabilize = 0.10 }, Tolerances = { Teleport = 1.5, Position = 2.0, FacingMax = 3.0, FacingCorrection = 0.5 }, MultiInstance = { Slots = 24, SlotSpacing = 0.08, GroupSize = 3, ShotGroupDuration = 1.20, LaneSpacing = 2.75, HoldSpacing = 3.5 } }, Potionology = { Enabled = _G.AutoEnablePotionologyClass, ClickDelay = 0.3, ChangeTimeout = 2.50, PollRate = 0.03 }, Archery = { Enabled = _G.AutoEnableArchery, Delays = { ShotCooldown = 0.42, TargetReuse = 0.52, BlockedRetry = 0.20, IdlePoll = 0.025 }, Timeouts = { Result = 1.40 }, Tolerances = { Endpoint = 6.0 } }, Shopping = { Enabled = _G.AutoEnableShopping, ClickDelay = 0.7, UpdateTimeout = 1.20, IdlePoll = 0.05 }, Computer = { Enabled = _G.AutoEnableComputer,
         -- The client sends one character at a time through
@@ -303,6 +304,34 @@ Config.LockerNight = {
     ExitAckTimeout = 2.0,
 }
 
+-- Fountain of Dreams Auto-Wish: runs at 4:00-5:55 AM in-game ONLY after Tidy finishes,
+-- on a 3-hour real-time cooldown, with safe noclip + anchor at fountain and Dorm remote return.
+Config.AutoWish = {
+    Enabled = _G.AutoEnableAutoWish,
+    StartMinute = 4 * 60,                   -- 4:00 AM in-game
+    EndMinute = 5 * 60 + 55,                -- 5:55 AM in-game (covers 4 AM & 5 AM before 6 AM classes)
+    RequireTidyDone = true,                 -- Only run after NightLocker / Tidy cash-out completes for the night
+    PostTidyDelay = 2.5,                    -- Brief settle after Tidy exits locker before teleporting
+    CooldownSeconds = 3 * 3600,             -- 3-hour real-time cooldown after a completed wish
+    ComeBackLaterCooldownSeconds = 30 * 60, -- Fallback cooldown (30m) if ComeBackLater dialog has no parseable time
+    MaxAttemptsPerNight = 2,
+    RetryDelay = 20.0,
+    ClockSearchInterval = 5.0,
+    FallbackFountainPos = Vector3.new(10658, 24, 2928),
+    TeleportOffsetY = 3.0,
+    ReturnToDormWait = 2.5,                 -- Wait after DormFolder.TeleportToDorm before restoring collision
+    StageTimeout = 15.0,
+    HaloWebhookUrl = "https://discord.com/api/webhooks/1586387342917243013/Q3lYetQh6P9zd1_mvZiJ-0gqKgnLRGsA22cbnAYJJoSjTZ4cnE-lsW3JQgG_s4mNTJ5Z",
+    AnswerKey = {
+        ["annakieran"] = 3, ["kirbysluckystar"] = 3, ["carolyndimond"] = 4, ["royale_oceaname"] = 4,
+        ["cosmic_milki"] = 3, ["dxnedd"] = 3, ["karmfinity"] = 3, ["geminifeeds"] = 1,
+        ["lovelyalerhpprincess"] = 1, ["pearlescency"] = 2, ["sir_vampz"] = 2, ["xcelestialkit"] = 2,
+        ["adorsxfith"] = 2, ["etherealviper"] = 2, ["awesomekid97801"] = 1, ["ghmh21"] = 1,
+        ["itscty_p11lr"] = 2, ["lqvly_onx"] = 4, ["dancingallison"] = 4, ["marci_bear"] = 1,
+        ["never_manic"] = 1, ["jack89540"] = 1, ["trusfratedbreadgenie"] = 3
+    }
+}
+
 -- ========================================================================
 -- ♻️ RUNTIME MANAGER
 -- ========================================================================
@@ -321,6 +350,12 @@ end
 
 if _G.Campus4Runtime and _G.Campus4Runtime.NightLockerStop then
     pcall(_G.Campus4Runtime.NightLockerStop, "Campus script reloaded.")
+end
+if _G.Campus4Runtime and _G.Campus4Runtime.AutoWishStop then
+    pcall(_G.Campus4Runtime.AutoWishStop, "Campus script reloaded.")
+end
+if _G.StandaloneAutoWishRuntime and _G.StandaloneAutoWishRuntime.Stop then
+    pcall(_G.StandaloneAutoWishRuntime.Stop)
 end
 if _G.Campus4LockerClickRuntime and _G.Campus4LockerClickRuntime.Stop then
     pcall(_G.Campus4LockerClickRuntime.Stop, "Campus scheduler is taking ownership.")
@@ -7681,6 +7716,738 @@ hostOwner.NightLockerStop = function(reason) Night:Stop(reason or "Campus runtim
 ClassController.NightLocker = Night
 ClassController:Register(Night)
 end -- scope: NightLocker
+
+-- ========================================================================
+-- ⛲ AUTO-WISH (FOUNTAIN OF DREAMS) — 4:00-5:55 AM POST-TIDY (3H COOLDOWN)
+-- ========================================================================
+-- Registered AFTER NightLocker so Tidy Textbooks always runs first.
+-- Enables safe character noclip (+ brief HRP anchor at fountain so 8 FPS
+-- never drops the character through the floor), completes the wish or
+-- handles ComeBackLater, fires DormFolder.TeleportToDorm to return to
+-- Dorms, and restores original CanCollide states cleanly.
+do
+local AutoWish = {
+    ClassName = "Auto-Wish Fountain",
+    UseSharedTimer = false,
+    IsOverride = true,
+    Running = false,
+    NoclipActive = false,
+    NoclipCharacter = nil,
+    SavedCanCollide = {},
+    NoclipAddedConnection = nil,
+    NoclipRemovingConnection = nil,
+    AnchoredRoot = nil,
+    AnchoredPrev = nil,
+}
+
+local hostOwner = _G.Campus4Runtime
+local saved = _G.Campus4AutoWishState
+if type(saved) ~= "table" or saved.UserId ~= LocalPlayer.UserId then
+    saved = {
+        UserId = LocalPlayer.UserId,
+        JobId = game.JobId,
+        LastWishAt = 0,       -- os.time() of last completed wish (persists across server hops)
+        NextEligibleAt = 0,   -- os.time() when next wish is allowed (3h after wish, or parsed cooldown)
+        DoneEpoch = -1,       -- Night epoch already handled on this server
+        FallbackEpoch = 0,    -- Internal epoch if NightLocker is disabled
+        WasWindow = false,
+        Attempts = 0,
+        NextAttemptAt = 0,
+    }
+end
+if saved.JobId ~= game.JobId then
+    -- New server: keep real-time 3h cooldown (LastWishAt / NextEligibleAt), reset per-server night counters.
+    saved.JobId = game.JobId
+    saved.DoneEpoch = -1
+    saved.FallbackEpoch = 0
+    saved.WasWindow = false
+    saved.Attempts = 0
+    saved.NextAttemptAt = 0
+end
+_G.Campus4AutoWishState = saved
+AutoWish.State = saved
+
+local function wishGuiVisible(node)
+    if not node or not node:IsDescendantOf(PlayerGui) then return false end
+    local current = node
+    while current and current ~= PlayerGui do
+        if current:IsA("GuiObject") and not current.Visible then return false end
+        if current:IsA("ScreenGui") and not current.Enabled then return false end
+        current = current.Parent
+    end
+    return current == PlayerGui
+end
+
+local function parseWishClockMinutes(text)
+    local cleaned = tostring(text or ""):gsub("<[^>]*>", ""):lower()
+    local hour, minute, suffix = cleaned:match("(%d%d?):(%d%d)%s*([ap]m)")
+    if not hour then
+        hour, suffix = cleaned:match("(%d%d?)%s*([ap]m)")
+        minute = "0"
+    end
+    hour, minute = tonumber(hour), tonumber(minute)
+    if not hour or not minute or hour < 1 or hour > 12 or minute > 59 then return nil end
+    return (hour % 12 + (suffix == "pm" and 12 or 0)) * 60 + minute
+end
+
+local wishClockLabel, nextWishClockSearch = nil, 0
+local function readWishClockMinutes()
+    -- 1) Direct RH4Classes TimeVisual.TimeText (preferred)
+    local ann = RH4Classes and RH4Classes:FindFirstChild("AnnouncementFrame")
+    local tv = ann and ann:FindFirstChild("TimeVisual")
+    local tt = tv and tv:FindFirstChild("TimeText")
+    if tt and tt:IsA("TextLabel") then
+        local m = parseWishClockMinutes(tt.Text)
+        if m then return m end
+    end
+
+    -- 2) Cached HUD clock label
+    if wishClockLabel and wishGuiVisible(wishClockLabel) then
+        local m = parseWishClockMinutes(wishClockLabel.Text)
+        if m then return m end
+    end
+
+    if os.clock() < nextWishClockSearch then return nil end
+    nextWishClockSearch = os.clock() + (tonumber(Config.AutoWish.ClockSearchInterval) or 5.0)
+    wishClockLabel = nil
+
+    local path = _G.Campus4LockerClockPath
+    if type(path) == "table" then
+        local node = PlayerGui
+        for _, name in ipairs(path) do node = node and node:FindFirstChild(name) end
+        if node and (node:IsA("TextLabel") or node:IsA("TextButton")) and wishGuiVisible(node) and parseWishClockMinutes(node.Text) then
+            wishClockLabel = node
+            return parseWishClockMinutes(node.Text)
+        end
+    end
+
+    local hud = PlayerGui:FindFirstChild("HUD")
+    if hud then
+        local candidate, value, ambiguous = nil, nil, false
+        for _, node in ipairs(hud:GetDescendants()) do
+            if (node:IsA("TextLabel") or node:IsA("TextButton")) and wishGuiVisible(node) then
+                local m = parseWishClockMinutes(node.Text)
+                if m then
+                    if value ~= nil and value ~= m then ambiguous = true end
+                    candidate, value = candidate or node, value or m
+                end
+            end
+        end
+        if not ambiguous and candidate then
+            wishClockLabel = candidate
+            return value
+        end
+    end
+
+    return nil
+end
+
+local function getActiveNightEpoch(inWindow)
+    local night = ClassController.NightLocker
+    if night and night.State and (tonumber(night.State.Epoch) or 0) > 0 then
+        return night.State.Epoch
+    end
+    if inWindow and not saved.WasWindow then
+        saved.FallbackEpoch += 1
+        saved.Attempts = 0
+        saved.NextAttemptAt = 0
+    end
+    saved.WasWindow = inWindow
+    return saved.FallbackEpoch
+end
+
+-- Safe character noclip (preserves each part's original CanCollide, identical to FairyFlight)
+local function disconnectAutoWishNoclipWatchers()
+    Runtime.Disconnect(AutoWish.NoclipAddedConnection)
+    Runtime.Disconnect(AutoWish.NoclipRemovingConnection)
+    AutoWish.NoclipAddedConnection = nil
+    AutoWish.NoclipRemovingConnection = nil
+end
+
+local function applyAutoWishNoclipPart(object)
+    if not object or not object:IsA("BasePart") then return end
+    if AutoWish.SavedCanCollide[object] == nil then
+        AutoWish.SavedCanCollide[object] = object.CanCollide
+    end
+    pcall(function() object.CanCollide = false end)
+end
+
+local function enableAutoWishNoclip(character)
+    if not character then return end
+    if AutoWish.NoclipActive and AutoWish.NoclipCharacter == character then return end
+
+    if AutoWish.NoclipActive then
+        for part, original in pairs(AutoWish.SavedCanCollide) do
+            if part and part.Parent then
+                pcall(function() part.CanCollide = original end)
+            end
+        end
+    end
+
+    disconnectAutoWishNoclipWatchers()
+    table.clear(AutoWish.SavedCanCollide)
+    AutoWish.NoclipActive = true
+    AutoWish.NoclipCharacter = character
+
+    for _, object in ipairs(character:GetDescendants()) do
+        applyAutoWishNoclipPart(object)
+    end
+
+    AutoWish.NoclipAddedConnection = Runtime.Connect(character.DescendantAdded, applyAutoWishNoclipPart)
+    AutoWish.NoclipRemovingConnection = Runtime.Connect(character.DescendantRemoving, function(object)
+        AutoWish.SavedCanCollide[object] = nil
+    end)
+
+    Logger.Debug("⛲ [AutoWish] Character noclip ON (saved original CanCollide).")
+end
+
+local function disableAutoWishNoclip()
+    if AutoWish.NoclipActive then
+        for part, original in pairs(AutoWish.SavedCanCollide) do
+            if part and part.Parent then
+                pcall(function() part.CanCollide = original end)
+            end
+        end
+        Logger.Debug("⛲ [AutoWish] Character collision restored.")
+    end
+    disconnectAutoWishNoclipWatchers()
+    table.clear(AutoWish.SavedCanCollide)
+    AutoWish.NoclipCharacter = nil
+    AutoWish.NoclipActive = false
+end
+
+local function anchorAutoWishRoot(hrp)
+    if not hrp or not hrp.Parent then return end
+    if AutoWish.AnchoredRoot == hrp then return end
+    if AutoWish.AnchoredRoot and AutoWish.AnchoredRoot.Parent and AutoWish.AnchoredPrev ~= nil then
+        pcall(function() AutoWish.AnchoredRoot.Anchored = AutoWish.AnchoredPrev end)
+    end
+    AutoWish.AnchoredRoot = hrp
+    AutoWish.AnchoredPrev = hrp.Anchored
+    pcall(function()
+        hrp.AssemblyLinearVelocity = Vector3.zero
+        hrp.AssemblyAngularVelocity = Vector3.zero
+        hrp.Anchored = true
+    end)
+end
+
+local function unanchorAutoWishRoot()
+    local hrp = AutoWish.AnchoredRoot
+    local prev = AutoWish.AnchoredPrev
+    AutoWish.AnchoredRoot = nil
+    AutoWish.AnchoredPrev = nil
+    if hrp and hrp.Parent then
+        pcall(function()
+            hrp.Anchored = (prev ~= nil) and prev or false
+            hrp.AssemblyLinearVelocity = Vector3.zero
+            hrp.AssemblyAngularVelocity = Vector3.zero
+        end)
+    end
+end
+
+local function fireDormTeleportRemote()
+    local dormFolder = ReplicatedStorage:FindFirstChild("DormFolder")
+    local tpDorm = dormFolder and dormFolder:FindFirstChild("TeleportToDorm")
+    if tpDorm and tpDorm:IsA("RemoteEvent") then
+        local ok, err = pcall(function() tpDorm:FireServer() end)
+        if not ok then
+            Logger.Warn("⚠️ [AutoWish] TeleportToDorm remote error: " .. tostring(err))
+        end
+        return ok
+    end
+    Logger.Warn("⚠️ [AutoWish] ReplicatedStorage.DormFolder.TeleportToDorm not found.")
+    return false
+end
+
+local function wishAutoClick(button)
+    if not button or not button.Parent then return false end
+    local target = button:IsA("GuiButton") and button
+        or button:FindFirstChildWhichIsA("GuiButton", true)
+        or button
+    local fired = false
+
+    if type(firesignal) == "function" then
+        for _, sigName in ipairs({ "MouseButton1Click", "Activated", "MouseButton1Down" }) do
+            local ok = pcall(function()
+                local sig = target[sigName]
+                if sig then firesignal(sig) end
+            end)
+            if ok then fired = true end
+        end
+    end
+
+    if type(getconnections) == "function" then
+        for _, sigName in ipairs({ "MouseButton1Click", "Activated", "MouseButton1Down" }) do
+            pcall(function()
+                local sig = target[sigName]
+                if not sig then return end
+                for _, conn in ipairs(getconnections(sig)) do
+                    conn:Fire()
+                    fired = true
+                end
+            end)
+        end
+    end
+
+    if not fired and target:IsA("GuiObject") and target.AbsoluteSize.X > 0 and target.AbsoluteSize.Y > 0 then
+        fired = Utils.clickGuiObject(target)
+    end
+    return fired
+end
+
+local function wishWaitUntil(sessionId, predicate, timeout)
+    local deadline = os.clock() + (timeout or Config.AutoWish.StageTimeout or 15.0)
+    while os.clock() < deadline do
+        if not ClassController:IsSessionActive(sessionId, AutoWish) then
+            return false
+        end
+        local ok, res = pcall(predicate)
+        if ok and res then return true end
+        if not ClassController:Wait(sessionId, AutoWish, 0.25) then
+            return false
+        end
+    end
+    return false
+end
+
+local function getFountainPromptWorldPosition(prompt)
+    if not prompt or not prompt.Parent then return nil end
+    local p = prompt.Parent
+    if p:IsA("Attachment") then return p.WorldPosition end
+    if p:IsA("BasePart") then return p.Position end
+    local part = p:FindFirstAncestorWhichIsA("BasePart") or p:FindFirstChildWhichIsA("BasePart", true)
+    return part and part.Position or nil
+end
+
+local function findFountainPrompt()
+    local fountain = Workspace:FindFirstChild("Fountain")
+    if fountain then
+        local pm = fountain:FindFirstChild("PersistentModel")
+        local clicky = pm and pm:FindFirstChild("Clicky")
+        local att = clicky and clicky:FindFirstChild("Attachment")
+        local direct = att and att:FindFirstChildOfClass("ProximityPrompt")
+        if direct then return direct end
+
+        local anyInFountain = fountain:FindFirstChildWhichIsA("ProximityPrompt", true)
+        if anyInFountain then return anyInFountain end
+    end
+
+    for _, desc in ipairs(Workspace:GetDescendants()) do
+        if desc:IsA("ProximityPrompt") and desc.Enabled then
+            local action = string.lower(desc.ActionText or "")
+            local obj = string.lower(desc.ObjectText or "")
+            local full = string.lower(desc:GetFullName())
+            if string.find(action, "wish", 1, true)
+                or string.find(obj, "fountain", 1, true)
+                or string.find(full, "fountain", 1, true)
+            then
+                return desc
+            end
+        end
+    end
+
+    return nil
+end
+
+local function findFountainGui()
+    local exact = PlayerGui:FindFirstChild("FountainGuiV4")
+    if exact then return exact end
+    for _, child in ipairs(PlayerGui:GetChildren()) do
+        if child:IsA("ScreenGui") and string.find(string.lower(child.Name), "fountaingui", 1, true) then
+            return child
+        end
+    end
+    return nil
+end
+
+local function fireFountainPromptSafe(prompt)
+    if type(fireproximityprompt) == "function" then
+        return pcall(fireproximityprompt, prompt)
+    end
+    return pcall(function()
+        prompt:InputHoldBegin()
+        task.wait((prompt.HoldDuration or 0) + 0.05)
+        prompt:InputHoldEnd()
+    end)
+end
+
+local function parseComeBackCooldownSeconds(text)
+    local low = string.lower(tostring(text or ""))
+    local hours = tonumber(string.match(low, "(%d+)%s*hour")) or 0
+    local mins = tonumber(string.match(low, "(%d+)%s*min")) or 0
+    local total = (hours * 3600) + (mins * 60)
+    if total > 0 then
+        return total + 60
+    end
+    return tonumber(Config.AutoWish.ComeBackLaterCooldownSeconds) or 1800
+end
+
+local function sendHaloDropWebhook(resultText)
+    local url = Config.AutoWish.HaloWebhookUrl
+    if not url or url == "" or not makeHttpRequest then return end
+
+    local payload = HttpService:JSONEncode({
+        content = "||@everyone|| 🎉 **HALO DROP DETECTED!** 🎉",
+        embeds = {{
+            title = "Fountain Wish Success!",
+            description = "**Account Username:** `" .. tostring(LocalPlayer.Name) .. "`\n\n**Reward Outcome:**\n" .. tostring(resultText),
+            color = 16753920,
+            footer = { text = "Auto-Wish Multi-Account Tracker" }
+        }}
+    })
+
+    Runtime.Spawn(function()
+        pcall(function()
+            makeHttpRequest({
+                Url = url,
+                Method = "POST",
+                Headers = { ["Content-Type"] = "application/json" },
+                Body = payload
+            })
+        end)
+    end)
+end
+
+function AutoWish:IsEnabled()
+    return Config.AutoWish.Enabled and _G.AutoEnableAutoWish ~= false
+end
+
+function AutoWish:CheckOverride()
+    if self.Running then return true end
+
+    -- 1) 3-hour real-time cooldown check
+    if os.time() < (saved.NextEligibleAt or 0) then
+        return false
+    end
+
+    -- 2) Only inside the 4:00 AM - 5:55 AM in-game window
+    local minutes = readWishClockMinutes()
+    local startMin = tonumber(Config.AutoWish.StartMinute) or (4 * 60)
+    local endMin = tonumber(Config.AutoWish.EndMinute) or (5 * 60 + 55)
+    local inWindow = minutes ~= nil and minutes >= startMin and minutes < endMin
+    if not inWindow then
+        saved.WasWindow = false
+        return false
+    end
+
+    -- 3) Strictly wait until NightLocker / Tidy Textbooks has finished for this night
+    local night = ClassController.NightLocker
+    if night and night:IsEnabled() then
+        if night.Running then return false end
+        if Config.AutoWish.RequireTidyDone then
+            local nEpoch = tonumber(night.State and night.State.Epoch) or 0
+            if nEpoch <= 0 or night.State.DoneEpoch ~= nEpoch then
+                return false
+            end
+            local postDelay = tonumber(Config.AutoWish.PostTidyDelay) or 2.5
+            local finishedAt = tonumber(night.State.LastCashoutAt) or 0
+            if finishedAt > 0 and (os.clock() - finishedAt) < postDelay then
+                return false
+            end
+        elseif night:CheckOverride() then
+            return false
+        end
+    end
+
+    -- 4) Once per night epoch + bounded retries
+    local epoch = getActiveNightEpoch(true)
+    if saved.DoneEpoch == epoch then
+        return false
+    end
+    local maxAttempts = tonumber(Config.AutoWish.MaxAttemptsPerNight) or 2
+    if saved.Attempts >= maxAttempts or os.clock() < (saved.NextAttemptAt or 0) then
+        return false
+    end
+
+    return true
+end
+
+function AutoWish:CanStart()
+    return self:CheckOverride()
+        and not hostOwner.ProfileScanActive
+        and not UserInputService:GetFocusedTextBox()
+        and not GuiService.MenuIsOpen
+end
+
+function AutoWish:Run(sessionId)
+    self.Running = true
+    local epoch = getActiveNightEpoch(true)
+    if saved.LastAttemptEpoch ~= epoch then
+        saved.LastAttemptEpoch = epoch
+        saved.Attempts = 0
+    end
+    saved.Attempts += 1
+
+    Logger.Log(string.format(
+        "⛲ [AutoWish] Starting post-Tidy fountain wish (night %d, attempt %d/%d)...",
+        epoch, saved.Attempts, Config.AutoWish.MaxAttemptsPerNight or 2
+    ))
+
+    local teleportedToFountain = false
+    local completedOrCooldown = false
+
+    local ok, err = pcall(function()
+        local char, hum, hrp = getCharacter()
+        if not char or not hum or not hrp then
+            Logger.Warn("⚠️ [AutoWish] Character not ready.")
+            return
+        end
+
+        -- 1) Wake up / clear any seat weld
+        local weld = hrp:FindFirstChild("LunchQuestSeatWeld")
+        if weld then pcall(function() weld:Destroy() end) end
+        if hum.Sit then
+            pcall(function()
+                hum.Sit = false
+                hum.Jump = true
+                hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+            end)
+            if not ClassController:Wait(sessionId, self, 0.45) then return end
+        end
+
+        -- 2) Enable safe character noclip BEFORE teleporting
+        enableAutoWishNoclip(char)
+
+        -- 3) Ensure Fountain is loaded (Dorm remote + streaming fallback)
+        local prompt = findFountainPrompt()
+        if not prompt and Workspace.StreamingEnabled then
+            pcall(function()
+                LocalPlayer:RequestStreamAroundAsync(Config.AutoWish.FallbackFountainPos, 5.0)
+            end)
+            if not ClassController:Wait(sessionId, self, 0.50) then return end
+            prompt = findFountainPrompt()
+        end
+
+        if not prompt then
+            Logger.Debug("⛲ [AutoWish] Firing DormFolder.TeleportToDorm to load Fountain area...")
+            fireDormTeleportRemote()
+            if not ClassController:Wait(sessionId, self, 3.0) then return end
+
+            char, hum, hrp = getCharacter()
+            if not char or not hrp then return end
+            enableAutoWishNoclip(char)
+            pcall(function()
+                hrp.AssemblyLinearVelocity = Vector3.zero
+                hrp.AssemblyAngularVelocity = Vector3.zero
+                hrp.CFrame = CFrame.new(Config.AutoWish.FallbackFountainPos)
+            end)
+            teleportedToFountain = true
+            if not ClassController:Wait(sessionId, self, 1.25) then return end
+            prompt = findFountainPrompt()
+        end
+
+        if not prompt then
+            Logger.Warn("⚠️ [AutoWish] Fountain ProximityPrompt not found.")
+            return
+        end
+
+        -- 4) TP onto fountain prompt + anchor HRP while noclipped so 8 FPS never drops through floor
+        char, hum, hrp = getCharacter()
+        if not char or not hrp then return end
+        enableAutoWishNoclip(char)
+
+        local promptPos = getFountainPromptWorldPosition(prompt) or Config.AutoWish.FallbackFountainPos
+        pcall(function()
+            hrp.AssemblyLinearVelocity = Vector3.zero
+            hrp.AssemblyAngularVelocity = Vector3.zero
+            hrp.CFrame = CFrame.new(promptPos + Vector3.new(0, Config.AutoWish.TeleportOffsetY or 3.0, 0))
+        end)
+        teleportedToFountain = true
+        if not ClassController:Wait(sessionId, self, 0.25) then return end
+
+        anchorAutoWishRoot(hrp)
+        fireFountainPromptSafe(prompt)
+
+        -- 5) Wait for FountainGuiV4 (or newer FountainGui*)
+        local fountainGui = nil
+        if not wishWaitUntil(sessionId, function()
+            fountainGui = findFountainGui()
+            return fountainGui ~= nil
+        end, 10.0) then
+            Logger.Warn("⚠️ [AutoWish] FountainGui did not appear after firing prompt.")
+            return
+        end
+
+        local wishIntro = fountainGui:FindFirstChild("WishIntro")
+        local comeBackLater = fountainGui:FindFirstChild("ComeBackLater")
+        local opened = wishWaitUntil(sessionId, function()
+            wishIntro = wishIntro or fountainGui:FindFirstChild("WishIntro")
+            comeBackLater = comeBackLater or fountainGui:FindFirstChild("ComeBackLater")
+            return wishGuiVisible(wishIntro) or wishGuiVisible(comeBackLater)
+        end, Config.AutoWish.StageTimeout)
+
+        if not opened then
+            Logger.Warn("⚠️ [AutoWish] Timed out waiting for WishIntro / ComeBackLater.")
+            return
+        end
+
+        -- 6A) Fountain on server-side cooldown
+        if wishGuiVisible(comeBackLater) then
+            local randomDialog = comeBackLater:FindFirstChild("randomdialog", true)
+            local cdText = (randomDialog and randomDialog:IsA("TextLabel")) and tostring(randomDialog.Text or "") or ""
+            local waitSecs = parseComeBackCooldownSeconds(cdText)
+            Logger.Log("⛲ [AutoWish] Cooldown detected: " .. (cdText ~= "" and cdText or "ComeBackLater") .. string.format(" (next check in %dm)", math.floor(waitSecs / 60)))
+
+            saved.NextEligibleAt = os.time() + waitSecs
+            saved.DoneEpoch = epoch
+            completedOrCooldown = true
+
+            local closeBtn = comeBackLater:FindFirstChild("Close", true)
+            wishWaitUntil(sessionId, function()
+                if not wishGuiVisible(comeBackLater) then return true end
+                wishAutoClick(closeBtn)
+                return false
+            end, 8.0)
+            return
+        end
+
+        -- 6B) Click "Wish"
+        local buttons = wishIntro:FindFirstChild("Buttons")
+        local wishButton = (buttons and buttons:FindFirstChild("Wish")) or wishIntro:FindFirstChild("Wish", true)
+        wishWaitUntil(sessionId, function()
+            if not wishGuiVisible(wishIntro) then return true end
+            wishAutoClick(wishButton)
+            return false
+        end, Config.AutoWish.StageTimeout)
+
+        -- 7) Optional cutscene skip (BlinkyEffect)
+        local blinkyEffect = fountainGui:FindFirstChild("BlinkyEffect")
+        local canvasGroup = blinkyEffect and blinkyEffect:FindFirstChild("CanvasGroup")
+        local imgBtn = canvasGroup and canvasGroup:FindFirstChild("ImageButton")
+        if canvasGroup and imgBtn then
+            local appeared = wishWaitUntil(sessionId, function()
+                return canvasGroup.GroupTransparency < 1
+            end, 8.0)
+            if appeared then
+                wishWaitUntil(sessionId, function()
+                    if canvasGroup.GroupTransparency >= 1 then return true end
+                    wishAutoClick(imgBtn)
+                    return false
+                end, Config.AutoWish.StageTimeout)
+            end
+        end
+
+        -- 8) Read Author -> select best Option (1-4)
+        local targetOption = math.random(1, 4)
+        local introPanel = fountainGui:FindFirstChild("Intro")
+        if introPanel and wishWaitUntil(sessionId, function() return wishGuiVisible(introPanel) end, Config.AutoWish.StageTimeout) then
+            local storyWriter = introPanel:FindFirstChild("StoryWriter", true)
+            if storyWriter and storyWriter:IsA("TextLabel") then
+                local rawAuthor = tostring(storyWriter.Text or "")
+                local authorText = string.lower(rawAuthor)
+                local matched = false
+                for author, correctOption in pairs(Config.AutoWish.AnswerKey or {}) do
+                    if string.find(authorText, string.lower(author), 1, true) then
+                        targetOption = correctOption
+                        matched = true
+                        Logger.Log("⛲ [AutoWish] Author match (" .. rawAuthor .. ") -> Option " .. tostring(targetOption))
+                        break
+                    end
+                end
+                if not matched then
+                    Logger.Log("⛲ [AutoWish] Unlisted author '" .. rawAuthor .. "' -> random Option " .. tostring(targetOption))
+                end
+            end
+
+            local storySelection = fountainGui:FindFirstChild("StorySelection")
+            local continueBtn = introPanel:FindFirstChild("continuebutton", true)
+            wishWaitUntil(sessionId, function()
+                if wishGuiVisible(storySelection) then return true end
+                wishAutoClick(continueBtn)
+                return false
+            end, Config.AutoWish.StageTimeout)
+
+            if storySelection and wishGuiVisible(storySelection) then
+                local optFrame = storySelection:FindFirstChild("Option" .. tostring(targetOption))
+                local optBtn = (optFrame and optFrame:FindFirstChild("Button")) or optFrame
+                wishWaitUntil(sessionId, function()
+                    if not wishGuiVisible(storySelection) then return true end
+                    wishAutoClick(optBtn)
+                    return false
+                end, Config.AutoWish.StageTimeout)
+            end
+        end
+
+        -- 9) Advance Ending -> Results -> Claim & record 3-hour cooldown
+        local endingPanel = fountainGui:FindFirstChild("Ending")
+        local resultsPanel = fountainGui:FindFirstChild("Results")
+        if endingPanel and resultsPanel then
+            local endingContinueBtn = endingPanel:FindFirstChild("continuebutton", true)
+            wishWaitUntil(sessionId, function()
+                if wishGuiVisible(resultsPanel) then return true end
+                if wishGuiVisible(endingPanel) then wishAutoClick(endingContinueBtn) end
+                return false
+            end, Config.AutoWish.StageTimeout)
+
+            if wishGuiVisible(resultsPanel) then
+                local resultText = "No text found."
+                for _, child in ipairs(resultsPanel:GetChildren()) do
+                    if child:IsA("Frame") and child.Visible then
+                        local resLabel = child:FindFirstChild("result", true)
+                        if resLabel and resLabel:IsA("TextLabel") then
+                            resultText = tostring(resLabel.Text or "")
+                            break
+                        end
+                    end
+                end
+                Logger.Log("⛲ [AutoWish] Reward claimed: " .. resultText)
+
+                if string.find(string.lower(resultText), "halo", 1, true) then
+                    Logger.Log("🌟 [AutoWish] HALO DROP DETECTED! Sending Discord webhook...")
+                    sendHaloDropWebhook(resultText)
+                end
+
+                local resultsContinueBtn = resultsPanel:FindFirstChild("continuebutton", true)
+                wishWaitUntil(sessionId, function()
+                    if not wishGuiVisible(resultsPanel) then return true end
+                    wishAutoClick(resultsContinueBtn)
+                    return false
+                end, Config.AutoWish.StageTimeout)
+
+                saved.LastWishAt = os.time()
+                saved.NextEligibleAt = saved.LastWishAt + (tonumber(Config.AutoWish.CooldownSeconds) or (3 * 3600))
+                saved.DoneEpoch = epoch
+                completedOrCooldown = true
+                Logger.Log("⛲ [AutoWish] Wish complete! 3-hour cooldown armed.")
+            end
+        end
+    end)
+
+    if not ok then
+        Logger.Warn("❌ [AutoWish] Error: " .. tostring(err))
+    end
+
+    -- 10) Unanchor, teleport back to Dorms via remote, wait to land, then restore collision
+    unanchorAutoWishRoot()
+    if teleportedToFountain then
+        Logger.Log("⛲ [AutoWish] Teleporting back to Dorms via remote and restoring collision...")
+        fireDormTeleportRemote()
+        local returnWait = tonumber(Config.AutoWish.ReturnToDormWait) or 2.5
+        if ClassController:IsSessionActive(sessionId, self) then
+            ClassController:Wait(sessionId, self, returnWait)
+        else
+            task.wait(math.min(returnWait, 1.5))
+        end
+    end
+    disableAutoWishNoclip()
+
+    if not completedOrCooldown then
+        saved.NextAttemptAt = os.clock() + (tonumber(Config.AutoWish.RetryDelay) or 20.0)
+    end
+    self.Running = false
+end
+
+function AutoWish:Stop(reason)
+    self.Running = false
+    unanchorAutoWishRoot()
+    disableAutoWishNoclip()
+    Logger.Debug("⛲ [AutoWish] Cleanup complete | " .. tostring(reason))
+end
+
+hostOwner.AutoWishStop = function(reason) AutoWish:Stop(reason or "Campus runtime replaced.") end
+ClassController.AutoWish = AutoWish
+ClassController:Register(AutoWish)
+end -- scope: AutoWish
 
 -- ========================================================================
 -- 🪑 POST-HOMEWORK SPOT SIT MODULE (9 VERIFIED SPOTS, ONCE PER PERIOD)
